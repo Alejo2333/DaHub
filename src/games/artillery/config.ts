@@ -48,7 +48,7 @@ export const CONFIG = {
   },
   projectile: {
     gravity: 900, // px/s^2 (shared by preview and, from Phase 5, real projectiles)
-    maxSpeed: 1100, // px/s at 100% power
+    maxSpeed: 1600, // px/s at 100% power; gives standard shells cross-map reach
     fixedDt: 1 / 60, // projectile/preview integration step (identical on purpose, see core/ballistics.ts)
     windInfluence: 1, // how strongly wind pushes this projectile (per-weapon later); 0 = unaffected
     lifetime: 8, // s before a projectile that hit nothing is removed (must be >= preview.maxTime)

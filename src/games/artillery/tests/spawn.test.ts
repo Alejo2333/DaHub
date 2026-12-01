@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { spawnCharacters } from "../core/character";
+import { beginTurn, Character, spawnCharacters } from "../core/character";
+import { launchVelocity, muzzlePosition } from "../core/aim";
+import { simulateTrajectory } from "../core/ballistics";
 import { Terrain } from "../core/terrain";
 import { CONFIG } from "../config";
 
@@ -35,5 +37,23 @@ describe("artillery spawns", () => {
     for (let i = 1; i < xs.length; i++) {
       expect(xs[i] - xs[i - 1]).toBeGreaterThanOrEqual(300);
     }
+  });
+
+  it("lets a full-power shell cross a long, level stretch of the enlarged map", () => {
+    const terrain = new Terrain(CONFIG.world.width, CONFIG.world.height);
+    for (let y = 600; y < terrain.height; y++) {
+      terrain.mask.fill(1, y * terrain.width, (y + 1) * terrain.width);
+    }
+
+    const shooter = new Character("shooter", "Shooter", "#f00", 200, 600);
+    beginTurn(shooter);
+    shooter.aimAngle = 45;
+    shooter.power = 100;
+    const muzzle = muzzlePosition(shooter);
+    const velocity = launchVelocity(shooter);
+    const trajectory = simulateTrajectory(terrain, muzzle.x, muzzle.y, velocity.vx, velocity.vy);
+
+    expect(trajectory.end).toBe("terrain");
+    expect(trajectory.hit!.x - shooter.x).toBeGreaterThan(2000);
   });
 });
