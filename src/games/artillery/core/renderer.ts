@@ -311,6 +311,7 @@ export interface RenderState {
   floaters: readonly Floater[];
   fx?: Fx;
   props: readonly Prop[];
+  ghost?: Ghost | null;
   /** Emote bubbles: character id, emote index, age (s). */
   emotes: readonly { id: string; i: number; age: number }[];
   time_of_day: TimeOfDay;
@@ -322,6 +323,8 @@ export interface RenderState {
   emoteWheel: boolean;
   sudden: boolean;
 }
+/** Where this soldier's previous shot flew and landed (drawn faintly on their next turn). */
+export interface Ghost { pts: { x: number; y: number }[]; hit: { x: number; y: number } | null; angle: number; power: number }
 export interface Floater { x: number; y: number; text: string; color: string; age: number }
 
 /** `radius`/`blast` are set when the impact exploded (crater / push radius in px). */
@@ -346,6 +349,7 @@ export function render(ctx: CanvasRenderingContext2D, dpr: number, s: RenderStat
   drawCharacters(ctx, s.characters, s.activeId, s.time, s.dt, s.mode);
   const activeChar = s.characters.find((c) => c.id === s.activeId);
   if (activeChar && s.controlling) drawMoveBar(ctx, activeChar);
+  if (s.ghost) drawGhost(ctx, s.ghost);
   if (s.preview && s.previewFraction > 0) drawPreview(ctx, s.preview, s.previewFraction);
   for (const m of s.impacts) drawImpact(ctx, m);
   if (s.fx) drawParticles(ctx, s.fx);
@@ -720,6 +724,21 @@ function drawMoveBar(ctx: CanvasRenderingContext2D, c: Character) {
   ctx.fillRect(x, y, w * f, h);
 }
 
+
+function drawGhost(ctx: CanvasRenderingContext2D, g: Ghost) {
+  if (g.pts.length < 2) return;
+  ctx.save();
+  ctx.strokeStyle = "rgba(255,255,255,0.38)"; ctx.lineWidth = 2; ctx.setLineDash([7, 6]);
+  ctx.beginPath(); g.pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.stroke();
+  ctx.setLineDash([]);
+  const h = g.hit ?? g.pts[g.pts.length - 1];
+  ctx.strokeStyle = "rgba(255,90,90,0.85)"; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(h.x - 8, h.y - 8); ctx.lineTo(h.x + 8, h.y + 8); ctx.moveTo(h.x + 8, h.y - 8); ctx.lineTo(h.x - 8, h.y + 8); ctx.stroke();
+  ctx.font = "bold 12px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(0,0,0,0.7)"; ctx.fillStyle = "rgba(255,255,255,0.9)";
+  const label = `last: ${Math.round(g.angle)}° · ${Math.round(g.power)}%`;
+  ctx.strokeText(label, h.x, h.y - 14); ctx.fillText(label, h.x, h.y - 14);
+  ctx.restore();
+}
 
 /** Dotted opening segment of the predicted path. Uses the same physics as the real shot (core/ballistics.ts). */
 function drawPreview(ctx: CanvasRenderingContext2D, tr: Trajectory, fraction: number) {

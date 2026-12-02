@@ -126,3 +126,13 @@ test("lobby: only the host changes settings; others may only pick the Random map
   assert.equal(h.state().customMap, null);
   h.dispose();
 });
+
+test("A/D turns the soldier even with no movement allowance left (and doesn't move them)", () => {
+  const m = new Match(5, humans(2), { map: "desert" });
+  const c = m.current!; c.moveLeft = 0;
+  const f0 = c.facing, x0 = c.x;
+  m.setInput(c.id, { left: f0 > 0, right: f0 < 0 });
+  for (let i = 0; i < 5; i++) m.step(DT);
+  assert.equal(c.facing, -f0);
+  assert.ok(Math.abs(c.x - x0) < 1e-9);
+});

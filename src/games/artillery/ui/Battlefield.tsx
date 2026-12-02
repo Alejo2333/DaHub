@@ -9,7 +9,7 @@ import { MAPS, type MapId } from "../core/maps";
 import { Match, type MatchEvent, type MatchOptions, type MatchPlayer, type MatchSnapshot, type PlayerInput, type Turret, type Zone } from "../core/match";
 import { MODES, type ModeDef, type ModeId } from "../core/modes";
 import { Fx } from "../core/fx";
-import { Background, emoteRect, fireButtonRect, type Floater, type ImpactMark, minimapRect, render, Scenery, TerrainLayer, utilRect, weaponSlotRect, WEAPON_SLOTS } from "../core/renderer";
+import { Background, type Ghost, emoteRect, fireButtonRect, type Floater, type ImpactMark, minimapRect, render, Scenery, TerrainLayer, utilRect, weaponSlotRect, WEAPON_SLOTS } from "../core/renderer";
 import type { Prop } from "../core/props";
 import { terrainFromCustom, type CustomMap } from "../core/custommap";
 import { applyColors } from "./mapStore";
@@ -111,6 +111,9 @@ export default function Battlefield(props: BattlefieldProps) {
     let follow = true, jumpQueued = false, fireQueued = false, passQueued = false, ultQueued = false, aiming = false, acc = 0, lastTurnSeen = -2;
     let lastSent = "", lastAimSent = 0, focusId: string | null = null, lastEventN = 0;
     const ultSeen = new Map<string, number>();
+    /** Last-shot ghosts per character, and the shot being recorded right now. */
+    const lastShot = new Map<string, Ghost>();
+    let tracking: { shooter: string; pid: number | null; pts: { x: number; y: number }[]; hit: { x: number; y: number } | null; angle: number; power: number } | null = null;
     const feed: FeedItem[] = [];
     const pushFeed = (text: string, color = "#fff") => { feed.push({ text, color, age: 0 }); if (feed.length > 8) feed.shift(); };
     const CHARGE_DELAY = 0.18, CHARGE_RATE = 70; // s before a held Space starts charging; %/s while charging
@@ -131,6 +134,7 @@ export default function Battlefield(props: BattlefieldProps) {
     const onEvent = (e: MatchEvent, now: number) => {
       switch (e.t) {
         case "explosion":
+          if (tracking && tracking.pid !== null && !tracking.hit) tracking.hit = { x: e.x!, y: e.y! };
           impacts.push({ x: e.x!, y: e.y!, kind: e.kind!, age: 0, radius: e.r || 20, blast: e.blast });
           fx.explosion(e.x!, e.y!, e.r ?? 0, e.blast ?? 0);
           if (e.r) layer.scorch(e.x!, e.y!, e.r);
@@ -138,6 +142,7 @@ export default function Battlefield(props: BattlefieldProps) {
           sfx.boom(e.blast ?? 80, at(e.x, e.y));
           break;
         case "splash":
+          if (tracking && tracking.pid !== null && !tracking.hit) tracking.hit = { x: e.x!, y: e.y! };
           fx.splash(e.x!, e.y!, e.r ? Math.min(2, e.r / 90) : 1, liquidColor);
           sfx.splash(at(e.x, e.y));
           say(theme.id === "volcanic" ? "Sizzle! Into the lava" : `Splash! Into the ${theme.liquid.name}`, now, 2000);
@@ -170,7 +175,10 @@ export default function Battlefield(props: BattlefieldProps) {
         case "over":
           say(isNet ? "Press R for a rematch" : "Press R for a new match", now, 1e9);
           break;
-        case "fire":
+        case "fire": {
+          const sc = world.chars.find((k) => k.id === e.id);
+          if (sc && mine(sc.id)) tracking = { shooter: sc.id, pid: null, pts: [{ x: e.x!, y: e.y! }], hit: null, angle: sc.aimAngle, power: sc.power };
+        }
           banner = null;
           if (e.w === "drone") pushFeed(`🛰️ ${nameOf(e.id)} launched a Drone Strike`, "#d7c8ff");
           else if (e.w === "napalm") pushFeed(`🔥 ${nameOf(e.id)} fired Napalm`, "#ffc58a");
@@ -403,7 +411,7 @@ export default function Battlefield(props: BattlefieldProps) {
     const restart = () => {
       if (isNet) { if (world.phase === "over") send({ t: "RESTART" }); return; }
       localSeed = Math.floor(Math.random() * 2 ** 31);
-      bind(); impacts.length = 0; floaters.length = 0; fx.clear(); banner = null; hold = null; follow = true; lastEventN = 0; lastTurnSeen = -2;
+      bind(); lastShot.clear(); tracking = null; impacts.length = 0; floaters.length = 0; fx.clear(); banner = null; hold = null; follow = true; lastEventN = 0; lastTurnSeen = -2;
       owners.clear();
     };
     const kd = (e: KeyboardEvent) => {
@@ -512,6 +520,18 @@ export default function Battlefield(props: BattlefieldProps) {
         ultSeen.set(c.id, c.ultCharge);
       }
 
+      // ---- last-shot ghost: follow my shell, keep its path when it lands ----
+      if (tracking) {
+        const tr = tracking;
+        const p = tr.pid === null ? world.projectiles.find((q) => q.alive && q.shooterId === tr.shooter) : world.projectiles.find((q) => q.id === tr.pid);
+        if (p && tr.pid === null) tr.pid = p.id;
+        if (p && p.alive) { const l = tr.pts[tr.pts.length - 1]; if (Math.hypot(p.x - l.x, p.y - l.y) > 6) tr.pts.push({ x: p.x, y: p.y }); }
+        else if (tr.pid !== null || world.phase !== "turn") {
+          if (tr.pts.length > 1) lastShot.set(tr.shooter, { pts: tr.pts.slice(-160), hit: tr.hit, angle: tr.angle, power: tr.power });
+          tracking = null;
+        }
+      }
+
       // ---- camera: shell in flight > blast > active character ----
       if (world.currentId) focusId = world.currentId;
       const flying = world.projectiles.find((p) => p.alive);
@@ -543,6 +563,7 @@ export default function Battlefield(props: BattlefieldProps) {
         characters: world.chars, activeId: world.currentId, preview, previewFraction, banner: banner?.text ?? null, wind: world.wind, windNext,
         projectiles: world.projectiles, impacts, zones: world.zones, turrets: world.turrets, mode: gameMode,
         phase: world.phase, turn: world.turn, timeLeft: world.timeLeft, winnerId: world.winnerId, winnerTeam: world.winnerTeam,
+        ghost: ctl && a ? lastShot.get(a.id) ?? null : null,
         controlling: ctl, floaters, fx, feed, showHelp, emoteWheel, props: world.props, emotes, time_of_day: tod, sudden: world.sudden,
         charging: charging && (now - chargeT0) / 1000 >= CHARGE_DELAY,
       });
