@@ -47,6 +47,8 @@ export const DEFAULT_SETTINGS: LobbySettings = { mode: "ffa", map: "random", bot
 /** What every player can see. The host sends it whenever it changes. */
 export interface ArtilleryState {
   v: 9; // state version marker
+  /** The host's player id: only the host changes lobby settings (others may only pick the 🎲 Random options). */
+  hostId: string;
   seed: number;
   stage: "lobby" | "play";
   /** Host player ids that have joined (lobby order = turn order). */
@@ -197,7 +199,7 @@ const net: GameNet<ArtilleryState, ArtilleryAction, ArtilleryEvent> = {
     };
 
     return {
-      state: (): ArtilleryState => ({ v: 9, seed, stage, lobby, names, picks, settings, activeCustom,
+      state: (): ArtilleryState => ({ v: 9, hostId: ctx.selfId, seed, stage, lobby, names, picks, settings, activeCustom,
         customMap: custom ? { name: custom.name, hash: custom.hash, theme: custom.theme, by: customBy } : null, match: match ? match.snapshot() : null }),
       onAction(from: string, a: ArtilleryAction) {
         if (!a || typeof from !== "string") return;
@@ -213,7 +215,9 @@ const net: GameNet<ArtilleryState, ArtilleryAction, ArtilleryEvent> = {
             if (a.t === "PICK") { if (a.cls) p.cls = a.cls; if (a.look) p.look = a.look; if (a.taunt) p.taunt = { kill: a.taunt.kill, death: a.taunt.death }; } else p.team = a.team;
           }
         } else if (a.t === "SETTINGS") {
-          if (stage === "lobby" && lobby.includes(from)) {
+          // host: anything; everyone else: only the Random choices (map / weather)
+          const onlyRandom = Object.entries(a).every(([k, v]) => k === "t" || ((k === "map" || k === "weather") && v === "random"));
+          if (stage === "lobby" && lobby.includes(from) && (from === ctx.selfId || onlyRandom)) {
             if (a.mode) settings.mode = a.mode;
             if (a.map && (a.map !== "custom" || custom)) settings.map = a.map;
             if (a.bots !== undefined) settings.bots = a.bots;
@@ -229,7 +233,7 @@ const net: GameNet<ArtilleryState, ArtilleryAction, ArtilleryEvent> = {
         } else if (a.t === "RESTART") {
           if (match?.over && lobby.includes(from)) { stop(); match = null; stage = "lobby"; seed = newSeed(); }
         } else if (a.t === "CUSTOM_MAP") {
-          if (stage === "lobby" && lobby.includes(from)) {
+          if (stage === "lobby" && from === ctx.selfId) { // offering a custom map changes the map: host only
             const mask = decodeMask(a.map.mask);
             if (mask) {
               custom = { ...a.map, hash: hashMask(mask) }; // the host computes the hash itself

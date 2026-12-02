@@ -106,3 +106,23 @@ test("soundboard: anyone can play a sound any time; kill / death taunts play aut
   assert.equal(t.alive, false);
   assert.deepEqual(m.events.filter((e) => e.t === "sound").map((e) => e.kind).slice(-2), ["boom", "sad"]);
 });
+
+test("lobby: only the host changes settings; others may only pick the Random map / weather", async () => {
+  const { default: game } = await import("../index");
+  const ctx = { selfId: "host", players: () => [], nameOf: (id: string) => id, publish: () => {}, emit: () => {}, sendTo: () => {} };
+  const h = game.net.createHost(ctx as never);
+  h.onAction("host", { t: "JOIN" }); h.onAction("guest", { t: "JOIN" });
+  h.onAction("guest", { t: "SETTINGS", mode: "teams" });
+  assert.equal(h.state().settings.mode, "ffa");
+  h.onAction("host", { t: "SETTINGS", map: "moon", weather: "fog" });
+  h.onAction("guest", { t: "SETTINGS", map: "desert" });
+  assert.equal(h.state().settings.map, "moon");
+  h.onAction("guest", { t: "SETTINGS", map: "random", weather: "random" });
+  assert.equal(h.state().settings.map, "random"); assert.equal(h.state().settings.weather, "random");
+  h.onAction("host", { t: "SETTINGS", mode: "teams" });
+  assert.equal(h.state().settings.mode, "teams");
+  const t = Terrain.generate(1, "valley");
+  h.onAction("guest", { t: "CUSTOM_MAP", map: { name: "x", theme: "valley", water: 900, mask: encodeMask(t.mask), hash: "0" } });
+  assert.equal(h.state().customMap, null);
+  h.dispose();
+});

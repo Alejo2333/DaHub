@@ -109,6 +109,7 @@ export default function Artillery() {
     body = (
       <MapEditor
         onClose={() => setEditor(false)}
+        canUse={!!selfId && selfId === state.hostId}
         onUse={(m) => { cacheMap(m); sendAction({ t: "CUSTOM_MAP", map: m }); setEditor(false); }}
         onTest={(m) => {
           const seed = Math.floor(Math.random() * 2 ** 31);
@@ -202,8 +203,8 @@ function Card({ selected, onClick, children, style }: { selected?: boolean; onCl
     </button>
   );
 }
-function Pills<T extends string | number>({ value, options, label, onPick }: { value: T; options: readonly T[]; label: (v: T) => string; onPick: (v: T) => void }) {
-  return <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{options.map((o) => <Card key={String(o)} selected={o === value} onClick={() => onPick(o)} style={{ padding: "6px 10px", fontSize: 12 }}>{label(o)}</Card>)}</div>;
+function Pills<T extends string | number>({ value, options, label, onPick, locked }: { value: T; options: readonly T[]; label: (v: T) => string; onPick: (v: T) => void; locked?: (v: T) => boolean }) {
+  return <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{options.map((o) => <Card key={String(o)} selected={o === value} onClick={() => onPick(o)} style={{ padding: "6px 10px", fontSize: 12, ...(locked?.(o) ? { opacity: 0.55, cursor: "not-allowed" } : {}) }}>{label(o)}</Card>)}</div>;
 }
 
 function Lobby({ state, selfId, look, setLook, taunt, setTaunt, onEditor, onPractice }: {
@@ -216,7 +217,11 @@ function Lobby({ state, selfId, look, setLook, taunt, setTaunt, onEditor, onPrac
   const [hover, setHover] = useState<ClassId | null>(null);
   const [seats, setSeats] = useState(2);
   const shown = CLASSES[hover ?? myPick.cls];
-  const set = (p: Partial<LobbySettings>) => sendAction({ t: "SETTINGS", ...p });
+  const isHost = !!selfId && selfId === state.hostId;
+  /** Only the host changes settings; everyone may pick the Random map / weather. */
+  const allowed = (p: Partial<LobbySettings>) => isHost || Object.entries(p).every(([k, v]) => (k === "map" || k === "weather") && v === "random");
+  const set = (p: Partial<LobbySettings>) => { if (allowed(p)) sendAction({ t: "SETTINGS", ...p }); };
+  const lock = (p: Partial<LobbySettings>): CSSProperties => (allowed(p) ? {} : { opacity: 0.55, cursor: "not-allowed" });
   const humans = state.lobby.length;
   const bots = botCount(s, humans);
   const custom = state.customMap ? cachedMap(state.customMap.hash) : null;
@@ -241,7 +246,7 @@ function Lobby({ state, selfId, look, setLook, taunt, setTaunt, onEditor, onPrac
       <div style={{ maxWidth: 1180, margin: "0 auto", padding: "20px 16px 40px" }}>
         <div style={{ display: "flex", alignItems: "baseline", gap: 14, marginBottom: 14, flexWrap: "wrap" }}>
           <h1 style={{ margin: 0, fontFamily: 'Impact, "Arial Black", sans-serif', fontSize: 44, letterSpacing: 2, color: "#ffe14d", textShadow: "0 3px 0 #2a1408, 0 0 20px rgba(0,0,0,0.4)" }}>ARTILLERY</h1>
-          <span style={{ opacity: 0.85 }}>Pick your mode, battlefield, operative and loadout.</span>
+          <span style={{ opacity: 0.85 }}>{isHost ? "You're the host: pick the mode, battlefield and options." : "The host picks the settings (you can still choose 🎲 Random). Pick your operative and loadout."}</span>
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 14 }}>
@@ -250,7 +255,7 @@ function Lobby({ state, selfId, look, setLook, taunt, setTaunt, onEditor, onPrac
               <h3 style={h3}>Game mode</h3>
               <div style={{ display: "grid", gap: 8 }}>
                 {MODE_IDS.map((id) => (
-                  <Card key={id} selected={s.mode === id} onClick={() => set({ mode: id })}>
+                  <Card key={id} selected={s.mode === id} onClick={() => set({ mode: id })} style={lock({ mode: id })}>
                     <div style={{ fontWeight: 700 }}>{MODES[id].emoji} {MODES[id].name}</div>
                     <div style={{ fontSize: 12, opacity: 0.8 }}>{MODES[id].blurb}</div>
                   </Card>
@@ -267,13 +272,13 @@ function Lobby({ state, selfId, look, setLook, taunt, setTaunt, onEditor, onPrac
                 {MAP_IDS.map((id) => {
                   const m = MAPS[id];
                   return (
-                    <Card key={id} selected={s.map === id} onClick={() => set({ map: id })} style={{ background: `linear-gradient(180deg, ${m.sky[1]} 0%, ${m.sky[2]} 55%, ${m.mountains[1]} 56%, rgb(${m.palette.soil2.join(",")}) 100%)` }}>
+                    <Card key={id} selected={s.map === id} onClick={() => set({ map: id })} style={{ ...lock({ map: id }), background: `linear-gradient(180deg, ${m.sky[1]} 0%, ${m.sky[2]} 55%, ${m.mountains[1]} 56%, rgb(${m.palette.soil2.join(",")}) 100%)` }}>
                       <div style={{ fontSize: 22 }}>{m.emoji}</div><div style={{ fontWeight: 700, fontSize: 13, textShadow: "0 1px 2px #000" }}>{m.name}</div>
                     </Card>
                   );
                 })}
                 {state.customMap && (
-                  <Card selected={s.map === "custom"} onClick={() => set({ map: "custom" })} style={{ background: s.map === "custom" ? undefined : "linear-gradient(135deg,#3a2f5a,#1f1a30)" }}>
+                  <Card selected={s.map === "custom"} onClick={() => set({ map: "custom" })} style={{ ...lock({ map: "custom" }), background: s.map === "custom" ? undefined : "linear-gradient(135deg,#3a2f5a,#1f1a30)" }}>
                     <div style={{ fontSize: 22 }}>🗺️</div><div style={{ fontWeight: 700, fontSize: 13 }}>{state.customMap.name}</div>
                     <div style={{ fontSize: 10, opacity: 0.7 }}>by {state.customMap.by}</div>
                   </Card>
@@ -289,22 +294,22 @@ function Lobby({ state, selfId, look, setLook, taunt, setTaunt, onEditor, onPrac
               <h3 style={h3}>Battle options</h3>
               <div style={{ display: "grid", gap: 10 }}>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <Card selected={s.hazards} onClick={() => set({ hazards: !s.hazards })} style={{ padding: "6px 10px", fontSize: 12 }}>💣 Mines & barrels {s.hazards ? "ON" : "OFF"}</Card>
-                  <Card selected={s.drops} onClick={() => set({ drops: !s.drops })} style={{ padding: "6px 10px", fontSize: 12 }}>📦 Supply drops {s.drops ? "ON" : "OFF"}</Card>
+                  <Card selected={s.hazards} onClick={() => set({ hazards: !s.hazards })} style={{ padding: "6px 10px", fontSize: 12, ...lock({ hazards: true }) }}>💣 Mines & barrels {s.hazards ? "ON" : "OFF"}</Card>
+                  <Card selected={s.drops} onClick={() => set({ drops: !s.drops })} style={{ padding: "6px 10px", fontSize: 12, ...lock({ drops: true }) }}>📦 Supply drops {s.drops ? "ON" : "OFF"}</Card>
                 </div>
-                <div><div style={{ fontSize: 12, opacity: 0.8, marginBottom: 4 }}>☠ Sudden death</div><Pills value={s.suddenDeath} options={SUDDEN_DEATH} label={(v) => (v ? `After ${v} rounds` : "Off")} onPick={(v) => set({ suddenDeath: v })} /></div>
-                <div><div style={{ fontSize: 12, opacity: 0.8, marginBottom: 4 }}>Weather (rain = thicker air, storm = gusts + lightning, fog = shorter aim guide)</div><Pills value={s.weather} options={[...WEATHERS, "random"] as const} label={(v) => WEATHER_LABEL[v]} onPick={(v) => set({ weather: v })} /></div>
-                <div><div style={{ fontSize: 12, opacity: 0.8, marginBottom: 4 }}>Time of day</div><Pills value={s.time} options={TIMES} label={(v) => TIME_LABEL[v]} onPick={(v) => set({ time: v })} /></div>
+                <div><div style={{ fontSize: 12, opacity: 0.8, marginBottom: 4 }}>☠ Sudden death</div><Pills value={s.suddenDeath} options={SUDDEN_DEATH} label={(v) => (v ? `After ${v} rounds` : "Off")} onPick={(v) => set({ suddenDeath: v })} locked={() => !isHost} /></div>
+                <div><div style={{ fontSize: 12, opacity: 0.8, marginBottom: 4 }}>Weather (rain = thicker air, storm = gusts + lightning, fog = shorter aim guide)</div><Pills value={s.weather} options={[...WEATHERS, "random"] as const} label={(v) => WEATHER_LABEL[v]} onPick={(v) => set({ weather: v })} locked={(v) => !isHost && v !== "random"} /></div>
+                <div><div style={{ fontSize: 12, opacity: 0.8, marginBottom: 4 }}>Time of day</div><Pills value={s.time} options={TIMES} label={(v) => TIME_LABEL[v]} onPick={(v) => set({ time: v })} locked={() => !isHost} /></div>
               </div>
             </div>
 
             <div style={panel}>
               <h3 style={h3}>AI opponents {mode.coop ? "(required in Co-op)" : "(optional)"}</h3>
               <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                <button className="btn-ghost" disabled={s.bots <= 0} onClick={() => set({ bots: s.bots - 1 })}>−</button>
+                <button className="btn-ghost" disabled={!isHost || s.bots <= 0} onClick={() => set({ bots: s.bots - 1 })}>−</button>
                 <span style={{ minWidth: 90, textAlign: "center", fontWeight: 700 }}>{s.bots === 0 ? "No AI" : `${s.bots} bot${s.bots > 1 ? "s" : ""}`}</span>
-                <button className="btn-ghost" disabled={s.bots >= MAX_BOTS} onClick={() => set({ bots: s.bots + 1 })}>+</button>
-                <div style={{ marginLeft: "auto" }}><Pills value={s.ai} options={AI_LEVELS} label={(l) => l[0].toUpperCase() + l.slice(1)} onPick={(l) => set({ ai: l })} /></div>
+                <button className="btn-ghost" disabled={!isHost || s.bots >= MAX_BOTS} onClick={() => set({ bots: s.bots + 1 })}>+</button>
+                <div style={{ marginLeft: "auto" }}><Pills value={s.ai} options={AI_LEVELS} label={(l) => l[0].toUpperCase() + l.slice(1)} onPick={(l) => set({ ai: l })} locked={() => !isHost} /></div>
               </div>
               {mode.coop && <div style={{ fontSize: 12, opacity: 0.8, marginTop: 8 }}>Co-op always fields at least one more bot than there are players ({bots} this match).</div>}
             </div>
