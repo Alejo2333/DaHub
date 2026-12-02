@@ -13,13 +13,19 @@ export interface Ball {
 }
 
 /**
- * Semi-implicit Euler: velocity first, then position. Gravity + wind.
+ * Semi-implicit Euler: velocity first, then position. Gravity + wind + quadratic air drag (a = -k |v| v).
+ * Drag makes long shots realistic: the shell slows down, the descent is steeper than the climb, and range falls off at high power.
  * `wind` is a horizontal acceleration in px/s^2 (+ = blows right), already scaled by the turn's wind strength;
  * the weapon's `windInfluence` is applied here so preview and real projectile can't disagree.
  */
-export function stepBall(b: Ball, dt: number = CONFIG.projectile.fixedDt, wind = 0, influence: number = CONFIG.projectile.windInfluence): void {
+export function stepBall(b: Ball, dt: number = CONFIG.projectile.fixedDt, wind = 0, influence: number = CONFIG.projectile.windInfluence, drag: number = CONFIG.projectile.drag, gravityScale = 1): void {
+  if (drag > 0) {
+    const k = Math.min(1, drag * Math.hypot(b.vx, b.vy) * dt);
+    b.vx -= b.vx * k;
+    b.vy -= b.vy * k;
+  }
   b.vx += wind * influence * dt;
-  b.vy += CONFIG.projectile.gravity * dt;
+  b.vy += CONFIG.projectile.gravity * gravityScale * dt;
   b.x += b.vx * dt;
   b.y += b.vy * dt;
 }
@@ -36,6 +42,9 @@ export function marchHit(t: Terrain, x0: number, y0: number, x1: number, y1: num
 }
 
 export type TrajectoryEnd = "terrain" | "water" | "out" | "timeout";
+/** Wind as a constant or as a function of flight time (storm gusts). */
+export type WindFn = number | ((age: number) => number);
+const windAtAge = (w: WindFn, age: number) => (typeof w === "number" ? w : w(age));
 export interface Trajectory {
   points: { x: number; y: number }[];
   end: TrajectoryEnd;
@@ -50,14 +59,17 @@ export function simulateTrajectory(
   vx: number,
   vy: number,
   maxTime: number = CONFIG.preview.maxTime,
-  wind = 0,
+  wind: WindFn = 0,
   influence: number = CONFIG.projectile.windInfluence,
+  drag: number = CONFIG.projectile.drag,
+  gravityScale = 1,
+  waterLevel: number = t.waterLevel ?? CONFIG.world.waterLevel,
 ): Trajectory {
   const dt = CONFIG.projectile.fixedDt, b: Ball = { x, y, vx, vy }, points = [{ x, y }];
-  const { width: W, waterLevel } = CONFIG.world;
+  const W = CONFIG.world.width;
   for (let i = 0; i < maxTime / dt; i++) {
     const px = b.x, py = b.y;
-    stepBall(b, dt, wind, influence);
+    stepBall(b, dt, windAtAge(wind, i * dt), influence, drag * (t.dragScale ?? 1), gravityScale * (t.gravityScale ?? 1));
     const hit = marchHit(t, px, py, b.x, b.y);
     if (hit) {
       points.push(hit);

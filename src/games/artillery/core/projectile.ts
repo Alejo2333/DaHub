@@ -3,7 +3,7 @@ import type { FireEvent } from "./aim";
 import { type Ball, stepBall } from "./ballistics";
 import type { Character } from "./character";
 import type { Terrain } from "./terrain";
-import { WEAPONS, type Weapon, type WeaponId } from "./weapons";
+import { WEAPONS, type ShotId, type Weapon } from "./weapons";
 
 const P = CONFIG.projectile, C = CONFIG.character;
 
@@ -30,7 +30,7 @@ export class Projectile {
   trail: { x: number; y: number }[] = [];
   /** Shooter becomes hittable once the shell has left their body box (or after the grace period). */
   shooterClear = false;
-  readonly weaponId: WeaponId;
+  readonly weaponId: ShotId;
   /** Bounces so far (bouncing weapons only). */
   bounces = 0;
   constructor(readonly id: number, readonly shooterId: string, e: FireEvent) {
@@ -61,10 +61,10 @@ export function stepProjectile(p: Projectile, t: Terrain, chars: readonly Charac
   if (!p.alive) return null;
   const WP: Weapon = WEAPONS[p.weaponId];
   const px = p.ball.x, py = p.ball.y;
-  stepBall(p.ball, dt, wind, WP.windInfluence);
+  stepBall(p.ball, dt, wind, WP.windInfluence, WP.drag * t.dragScale, WP.gravityScale * t.gravityScale);
   p.age += dt;
   const { x, y } = p.ball;
-  const { width: W, waterLevel } = CONFIG.world;
+  const W = CONFIG.world.width, waterLevel = t.waterLevel;
 
   const n = Math.max(1, Math.ceil(Math.hypot(x - px, y - py) / 2));
   let fx = px, fy = py; // last sample known to be free of terrain (where a bouncing shell is put back to)

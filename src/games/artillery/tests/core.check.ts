@@ -15,10 +15,9 @@ test("terrain is deterministic per seed and differs across seeds", () => {
 test("every seed gives playable land above water in the middle and water at the edges", () => {
   for (let seed = 1; seed <= 50; seed++) {
     const t = Terrain.generate(seed);
-    for (let x = 600; x < 1800; x += 25) {
-      const y = t.surfaceY(x);
-      assert.ok(y > 0 && y < CONFIG.world.waterLevel - 150, `seed ${seed} x ${x} surface ${y}`);
-    }
+    let land = 0, n = 0; // the middle is mostly playable land (the valley map has a river somewhere)
+    for (let x = 600; x < 2600; x += 25, n++) { const y = t.surfaceY(x); if (y > 0 && y < CONFIG.world.waterLevel - 150) land++; }
+    assert.ok(land / n >= 0.8, `seed ${seed} land ${land}/${n}`);
     assert.ok(t.surfaceY(2) > CONFIG.world.waterLevel, `seed ${seed} left edge must be under water`);
     assert.ok(t.surfaceY(CONFIG.world.width - 3) > CONFIG.world.waterLevel, `seed ${seed} right edge`);
   }
@@ -34,7 +33,7 @@ test("isSolid bounds rules and surface consistency", () => {
 
 test("RGBA alpha matches the mask exactly (render == collision)", () => {
   const t = Terrain.generate(9), rgba = t.toRGBA();
-  for (let i = 0; i < t.mask.length; i += 997) assert.equal(rgba[i * 4 + 3] === 255, t.mask[i] === 1);
+  for (let i = 0; i < t.mask.length; i += 997) assert.equal(rgba[i * 4 + 3] === 255, t.mask[i] !== 0);
 });
 
 test("camera: never shows void, zoom keeps cursor point fixed, round-trips", () => {

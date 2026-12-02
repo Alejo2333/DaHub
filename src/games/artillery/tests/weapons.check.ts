@@ -14,6 +14,13 @@ import { windAccel } from "../core/wind";
 import { nextWeapon, selectWeapon, startingAmmo, WEAPON_ORDER, WEAPONS, type WeaponId } from "../core/weapons";
 
 const W = CONFIG.world.width, H = CONFIG.world.height, DT = CONFIG.projectile.fixedDt;
+/** Nearest flat, open-sky, dry-land column to x (maps now have rivers, arches, towers and mesas). */
+const dryX = (t: { surfaceY(x: number): number; groundSurfaceY(x: number): number; waterLevel: number }, x: number) => {
+  const flatAt = (px: number) => { const y = t.surfaceY(px); if (y <= 0 || y > t.waterLevel - 260) return false; for (let k = -120; k <= 200; k += 8) { const s = t.surfaceY(px + k); if (Math.abs(s - y) > 6 || t.groundSurfaceY(px + k) !== s) return false; } return true; };
+  for (let d = 0; d < 2500; d += 8) for (const s of [1, -1]) if (flatAt(x + s * d)) return x + s * d;
+  return x;
+};
+
 const flat = (g = 600) => { const t = new Terrain(W, H); for (let y = g; y < H; y++) for (let x = 0; x < W; x++) t.mask[y * W + x] = 1; return t; };
 const humans = (n: number) => Array.from({ length: n }, (_, i) => ({ owner: `u${i}` }));
 const turnChar = (x = 500, y = 600) => { const c = new Character("a", "a", "#f00", x, y); beginTurn(c); return c; };
@@ -74,9 +81,9 @@ test("wind pushes weapons in proportion to their windInfluence", () => {
 test("each weapon blows its own crater and deals its own damage (same spot, same victim)", () => {
   const out: Record<string, { crater: number; dmg: number }> = {};
   for (const w of ["shell", "heavy", "mini"] as const) {
-    const m = new Match(5, humans(2)); const [s, v] = m.chars; v.x = s.x + 400; v.y = m.terrain.groundSurfaceY(v.x); s.hasFired = true;
+    const m = new Match(5, humans(2), { map: "desert" }); const [s, v] = m.chars; v.x = dryX(m.terrain, s.x + 400); v.y = m.terrain.groundSurfaceY(v.x); s.hasFired = true;
     const before = m.terrain.mask.reduce((a, b) => a + b, 0);
-    m.projectiles.push(shell(w, v.x + 30, v.y - 60, 0, 0)); (m.projectiles[0] as any).shooterId = s.id;
+    m.projectiles.push(shell(w, v.x + 30, v.y - 6, 0, 0)); (m.projectiles[0] as any).shooterId = s.id;
     for (let i = 0; i < 180 && !m.events.some((e) => e.t === "explosion"); i++) m.step(DT);
     const ev = m.events.find((e) => e.t === "explosion")!;
     out[w] = { crater: ev.r!, dmg: m.events.find((e) => e.t === "damage" && e.id === v.id)?.amount ?? 0 };

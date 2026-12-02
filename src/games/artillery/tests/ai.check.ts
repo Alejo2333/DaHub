@@ -113,6 +113,7 @@ test("AI matches are deterministic: same seed, same events", () => {
 
 test("a bot acts only on its own turn: while the human is up, nothing is fired or passed for the bot", () => {
   const m = new Match(8, [{ owner: "u0" }, { owner: null }]);
+  m.chars[0].hp = m.chars[0].maxHp = 1000; // the human must survive the bot's shot for this check
   m.pass("c0");
   assert.ok(runUntil(m, 30, () => m.phase === "turn" && m.currentId === "c1"));
   assert.ok(runUntil(m, 30, () => m.phase === "turn" && m.currentId === "c0")); // bot has played, human is up again

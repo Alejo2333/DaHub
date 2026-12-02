@@ -1,35 +1,52 @@
 import { CONFIG } from "../config";
 import { stepBall } from "./ballistics";
 import { Character } from "./character";
-import type { MatchEvent, MatchPhase, MatchSnapshot } from "./match";
+import type { MapId } from "./maps";
+import type { MatchEvent, MatchPhase, MatchSnapshot, TimeOfDay, Turret, WeatherId, Zone } from "./match";
+import type { Prop } from "./props";
+import { gustAt } from "./wind";
+import { MODES, type ModeDef, type ModeId } from "./modes";
 import { Projectile } from "./projectile";
 import { WEAPONS } from "./weapons";
 import { Terrain } from "./terrain";
-import { windAccel, windForTurn } from "./wind";
+import { windAccel } from "./wind";
 
 /**
- * Client-side mirror of the host's Match. Never simulates gameplay: it copies each published snapshot, carves the same craters
- * into its own terrain (so only craters travel over the network, not bitmaps) and smooths what it draws.
+ * Client-side mirror of the host's Match. Never simulates gameplay: it copies each published snapshot, replays the same terrain
+ * ops into its own terrain (so only ops travel over the network, not bitmaps) and smooths what it draws.
  * Exposes the same shape the renderer reads from a local Match (terrain, chars, projectiles, wind, ...).
  */
 export class MatchView {
   readonly terrain: Terrain;
   chars: Character[] = [];
   projectiles: Projectile[] = [];
+  zones: Zone[] = [];
+  turrets: Turret[] = [];
+  props: Prop[] = [];
+  weather: WeatherId = "clear";
+  time: TimeOfDay = "day";
+  sudden = false;
   phase: MatchPhase = "turn";
   turn = 0;
   currentId: string | null = null;
   timeLeft = 0;
   winnerId: string | null = null;
+  winnerTeam = -1;
+  wind = 0;
+  windNext = 0;
+  mode: ModeDef;
   private targets = new Map<string, { x: number; y: number }>();
-  private craterCount = 0;
+  private opCount = 0;
   private lastEvent = -1;
 
-  constructor(readonly seed: number) {
-    this.terrain = Terrain.generate(seed);
+  constructor(readonly seed: number, readonly map: MapId = "valley", mode: ModeId = "ffa", terrain?: Terrain) {
+    this.terrain = terrain ?? Terrain.generate(seed, map);
+    this.mode = MODES[mode];
   }
 
-  get wind(): number { return windForTurn(this.seed, Math.max(0, this.turn)); }
+  windInFlight(age: number): number {
+    return this.weather === "storm" && this.wind !== 0 ? Math.max(-1.8, Math.min(1.8, this.wind + gustAt(this.seed, this.turn, age))) : this.wind;
+  }
   get current(): Character | null { return this.chars.find((c) => c.id === this.currentId) ?? null; }
 
   /**
@@ -37,10 +54,16 @@ export class MatchView {
    * doesn't replay history). `snap` skips position smoothing (first snapshot / tests).
    */
   apply(s: MatchSnapshot, snap = false): MatchEvent[] {
-    for (let i = this.craterCount; i < s.craters.length; i++) this.terrain.carveCircle(s.craters[i][0], s.craters[i][1], s.craters[i][2]);
-    this.craterCount = Math.max(this.craterCount, s.craters.length);
+    for (let i = this.opCount; i < s.ops.length; i++) this.terrain.applyOp(s.ops[i]);
+    this.opCount = Math.max(this.opCount, s.ops.length);
+    this.terrain.waterLevel = s.waterLevel;
+    this.mode = MODES[s.mode] ?? this.mode;
 
     this.phase = s.phase; this.turn = s.turn; this.currentId = s.currentId; this.timeLeft = s.timeLeft; this.winnerId = s.winnerId;
+    this.winnerTeam = s.winnerTeam; this.wind = s.wind; this.windNext = s.windNext;
+    this.zones = s.zones; this.turrets = s.turrets; this.props = s.props ?? [];
+    this.weather = s.weather ?? "clear"; this.time = s.time ?? "day"; this.sudden = !!s.sudden;
+    this.terrain.gravityScale = s.gravityScale ?? 1; this.terrain.dragScale = s.dragScale ?? 1;
 
     const first = this.chars.length === 0;
     for (const cs of s.chars) {
@@ -52,6 +75,8 @@ export class MatchView {
       c.name = cs.name; c.color = cs.color; c.vy = cs.vy; c.kvx = cs.kvx; c.facing = cs.facing; c.grounded = cs.grounded; c.moving = cs.moving;
       c.walkPhase = cs.walkPhase; c.submerged = cs.submerged; c.hp = cs.hp; c.maxHp = cs.maxHp; c.alive = cs.alive; c.moveLeft = cs.moveLeft;
       c.moveAllowance = cs.moveAllowance; c.aimAngle = cs.aimAngle; c.power = cs.power; c.hasFired = cs.hasFired; c.turnActive = cs.turnActive; c.weapon = cs.weapon; c.ammo = { ...cs.ammo };
+      c.cls = cs.cls; c.team = cs.team; c.ultCharge = cs.ult; c.ultArmed = cs.ultArmed; c.jammed = cs.jammed;
+      c.jetUses = cs.jetUses; c.grappleUses = cs.grappleUses; c.jetArmed = cs.jetArmed; c.jetFuel = cs.jetFuel; c.grapple = cs.grapple; if (cs.look) c.look = cs.look;
     }
 
     const live = new Set(s.shells.map((p) => p.id));
@@ -76,10 +101,11 @@ export class MatchView {
       c.x += (t.x - c.x) * k;
       c.y += (t.y - c.y) * k;
     }
-    const wind = windAccel(this.wind);
     for (const p of this.projectiles) {
       if (p.alive) {
-        stepBall(p.ball, dt, wind, WEAPONS[p.weaponId].windInfluence);
+        const W = WEAPONS[p.weaponId];
+        p.age += dt;
+        stepBall(p.ball, dt, windAccel(this.windInFlight(p.age)), W.windInfluence, W.drag * this.terrain.dragScale, W.gravityScale * this.terrain.gravityScale);
         p.trail.push({ x: p.ball.x, y: p.ball.y });
         if (p.trail.length > CONFIG.projectile.trailLength) p.trail.shift();
       } else p.trail.shift();

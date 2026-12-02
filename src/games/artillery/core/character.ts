@@ -1,6 +1,7 @@
 import { CONFIG } from "../config";
 import { lerp, mulberry32 } from "./rng";
 import type { Terrain } from "./terrain";
+import { CLASSES, type ClassId } from "./classes";
 import { startingAmmo, type WeaponId } from "./weapons";
 
 const C = CONFIG.character;
@@ -8,6 +9,8 @@ const C = CONFIG.character;
 export interface CharacterInput {
   left: boolean;
   right: boolean;
+  /** Held W (jetpack thrust). */
+  up?: boolean;
   /** True on the step a jump is requested (edge-triggered by the caller). */
   jump: boolean;
 }
@@ -50,6 +53,29 @@ export class Character {
   /** Health points. Phase 7: damage comes from explosions; drowning kills outright. */
   maxHp: number = CONFIG.match.startHealth;
   hp: number = CONFIG.match.startHealth;
+  /** Operative class (passive + ultimate). Set it with setClass() so the passives apply. */
+  cls: ClassId = "operator";
+  /** Team index (team modes) or -1 (free-for-all). */
+  team = -1;
+  /** Ultimate charge 0..100 and whether the next shot is the ultimate. */
+  ultCharge = 0;
+  ultArmed = false;
+  /** Movement tools: uses left, jetpack state, active grapple, backflip window. */
+  jetUses = 0;
+  grappleUses = 0;
+  jetArmed = false;
+  jetFuel = 0;
+  grapple: { x: number; y: number; t: number } | null = null;
+  jumpT = 99;
+  flipUsed = false;
+  /** Backflip in progress: backward drift direction (metered like walking), 0 = none. */
+  flipDir = 0;
+  /** Was jump pressed last step (a backflip needs a fresh second tap). */
+  jumpWasHeld = false;
+  /** Cosmetics + utility kit index. */
+  look: Look = { helmet: 0, color: 0, grave: 0, kit: 2, line: 0 };
+  /** EMP: turns left during which this character is jammed (no aim guide, half movement). */
+  jammed = 0;
   /** Dead characters stay on the map as gravestones (physics still runs) but can't act, be hit or be pushed. */
   alive = true;
   /** At rest: on the ground, not sliding, not falling (or out of play). A turn manager can wait for this before the next turn. */
@@ -70,6 +96,31 @@ export class Character {
     readonly spawnY = y,
   ) {}
 }
+
+export interface Look { helmet: number; color: number; grave: number; kit: number; line: number }
+export const isLook = (x: unknown): x is Look => {
+  if (typeof x !== "object" || x === null) return false;
+  const o = x as Record<string, unknown>, ok = (k: string, n: number) => Number.isInteger(o[k]) && (o[k] as number) >= 0 && (o[k] as number) < n;
+  return ok("helmet", 6) && ok("color", 8) && ok("grave", 4) && ok("kit", 3) && ok("line", 6);
+};
+
+/** Give the character its loadout's utility uses. */
+export function applyKit(c: Character): void {
+  const k = CONFIG.kits[c.look.kit] ?? CONFIG.kits[2];
+  c.jetUses = k.jet; c.grappleUses = k.grapple;
+}
+
+/** Apply a class: movement allowance, bonus ammo. */
+export function setClass(c: Character, cls: ClassId): void {
+  const d = CLASSES[cls];
+  c.cls = cls;
+  c.moveAllowance = d.moveMeters * CONFIG.world.pixelsPerMeter;
+  c.ammo = startingAmmo();
+  if (d.bonusAmmo) { c.ammo.heavy++; c.ammo.grenade++; }
+}
+
+/** Same team (team modes only)? A character is never its own ally here. */
+export const allies = (a: Character, b: Character) => a !== b && a.team >= 0 && a.team === b.team;
 
 /* ---------- collision queries (all pixel-based, against Terrain.isSolid) ---------- */
 
@@ -191,6 +242,19 @@ export function beginTurn(c: Character): void {
 export function endTurn(c: Character): void {
   c.turnActive = false;
   c.moveLeft = 0;
+  c.jetArmed = false;
+  c.grapple = null;
+}
+
+/** Unmetered horizontal travel (jetpack / grapple): same collision as walking. Returns false when blocked. */
+function freeX(t: Terrain, c: Character, dx: number): boolean {
+  let rem = dx;
+  while (Math.abs(rem) > 1e-6) {
+    const s = Math.sign(rem) * Math.min(1, Math.abs(rem));
+    rem -= s;
+    if (!stepX(t, c, s)) return false;
+  }
+  return true;
 }
 
 /** Record a landing; only hard ones matter (see CONFIG.character.fallSafeSpeed). */
@@ -199,9 +263,9 @@ function land(c: Character) {
 }
 
 /** HP lost for a landing at `speed` px/s (0 when it is safe). Pure: the Match applies it. */
-export function fallDamage(speed: number): number {
+export function fallDamage(speed: number, scale = 1): number {
   if (speed <= C.fallSafeSpeed) return 0;
-  return Math.min(C.maxFallDamage, Math.max(1, Math.ceil((speed - C.fallSafeSpeed) * C.fallDamagePerSpeed)));
+  return Math.min(C.maxFallDamage, Math.max(1, Math.ceil((speed - C.fallSafeSpeed) * C.fallDamagePerSpeed * scale)));
 }
 
 function moveY(t: Terrain, c: Character, dy: number) {
@@ -247,10 +311,52 @@ export function stepCharacter(t: Terrain, c: Character, input: CharacterInput, d
 
   // Outside your turn (or after firing) all input is ignored; physics (falling, sliding to rest) still runs.
   if (!c.canAct) input = NO_INPUT;
+  const U = CONFIG.util, G = C.gravity * t.gravityScale;
+  c.jumpT += dt;
 
   if (input.jump && c.grounded) {
     c.vy = -C.jumpSpeed;
     c.grounded = false;
+    c.jumpT = 0;
+    c.flipUsed = false;
+  } else if (input.jump && !c.jumpWasHeld && !c.grounded && c.jumpT < U.flipWindow && !c.flipUsed && !c.jetArmed) { // double-tap: backflip
+    c.flipUsed = true;
+    c.vy = -U.flipVy;
+    c.flipDir = -c.facing;
+  }
+  c.jumpWasHeld = input.jump;
+  if (c.flipDir && !c.grounded) moveX(t, c, c.flipDir * U.flipVx * dt); // metered: a flip can't beat the 2 m allowance
+  else if (c.grounded) c.flipDir = 0;
+
+  // Grapple: zip toward the hook point (unmetered).
+  if (c.grapple) {
+    const g = c.grapple, ox = c.x, oy = c.y - C.height * 0.6, dx = g.x - ox, dy = g.y - oy, d = Math.hypot(dx, dy);
+    g.t += dt;
+    if (d < 18 || g.t > U.grappleTime) { c.grapple = null; c.vy *= 0.3; }
+    else {
+      const step = U.grappleSpeed * dt, ux = dx / d, uy = dy / d;
+      const movedX = freeX(t, c, ux * step);
+      c.grounded = false;
+      c.vy = uy * U.grappleSpeed;
+      moveY(t, c, c.vy * dt);
+      if (!movedX && Math.abs(c.vy) < 1) c.grapple = null;
+      c.landSpeed = 0; // a controlled zip never counts as a fall
+      if (c.y - C.height / 2 > t.waterLevel) c.submerged = true;
+      return;
+    }
+  }
+
+  // Jetpack: thrust while W is held, fuel-limited, free air control.
+  if (c.jetArmed && input.up && c.jetFuel > 0) {
+    c.jetFuel = Math.max(0, c.jetFuel - dt);
+    c.vy = Math.max(-U.jetMaxUp, c.vy - U.jetThrust * dt);
+    c.grounded = false;
+    const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    if (dir) { c.facing = dir as 1 | -1; freeX(t, c, dir * U.jetSide * dt); }
+    moveY(t, c, c.vy * dt);
+    if (c.jetFuel <= 0) c.jetArmed = false;
+    if (c.y - C.height / 2 > t.waterLevel) c.submerged = true;
+    return;
   }
 
   const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
@@ -264,12 +370,12 @@ export function stepCharacter(t: Terrain, c: Character, input: CharacterInput, d
 
   if (c.grounded) { land(c); c.vy = 0; }
   else {
-    c.vy = Math.min(C.maxFallSpeed, c.vy + C.gravity * dt);
+    c.vy = Math.min(C.maxFallSpeed, c.vy + G * dt);
     moveY(t, c, c.vy * dt);
   }
 
   // Hazard stub: once the body's center is under the water line the character is out of play (Phase 7 adds damage).
-  if (c.y - C.height / 2 > CONFIG.world.waterLevel) c.submerged = true;
+  if (c.y - C.height / 2 > t.waterLevel) c.submerged = true;
 }
 
 export function respawn(c: Character) {
@@ -283,7 +389,7 @@ export function respawn(c: Character) {
   c.submergedTime = 0;
   c.hp = c.maxHp;
   c.alive = true;
-  c.ammo = startingAmmo();
+  setClass(c, c.cls);
   c.weapon = "shell";
 }
 
@@ -314,10 +420,17 @@ export function spawnCharacters(t: Terrain, seed: number, count: number = C.sand
     const ground: { x: number; y: number }[] = [];
     const platforms: { x: number; y: number }[] = [];
     for (let x = Math.ceil(zone.min); x <= zone.max; x += 16) {
-      const y = t.groundSurfaceY(x);
-      if (y > 0 && y < CONFIG.world.waterLevel - 80) ground.push({ x, y });
-      const platformY = t.surfaceY(x);
-      if (platformY > 0 && y - platformY > 100) platforms.push({ x, y: platformY });
+      // Only ever the TOPMOST surface (never inside caves or buildings); it is "elevated" when there is open air beneath it.
+      const top = t.surfaceY(x);
+      if (top <= C.height + 4 || top >= t.waterLevel - 80) continue;
+      if (!t.isSolid(x - C.feetHalfWidth, top) || !t.isSolid(x + C.feetHalfWidth, top)) continue; // too narrow to stand on
+      let y = top;
+      while (y < t.height && t.isSolid(x, y)) y++;
+      const solidRun = y - top;
+      let gap = 0;
+      while (y < t.waterLevel && !t.isSolid(x, y)) { y++; gap++; }
+      if (gap >= 60 && solidRun < 60) platforms.push({ x, y: top });
+      else ground.push({ x, y: top });
     }
     return { ground, platforms };
   });
@@ -356,6 +469,20 @@ export function spawnCharacters(t: Terrain, seed: number, count: number = C.sand
   if (selected.length < count) {
     addSites(shuffle(sites.map((_, i) => i).filter((i) => !usedZones.has(i))), true, count - selected.length);
     addSites(shuffle(sites.map((_, i) => i).filter((i) => !usedZones.has(i))), false, count - selected.length);
+  }
+  // Last resort (a zone fell in a river / lake): any standable spot on the map, as far as possible from everyone else.
+  if (selected.length < count) {
+    const all: { x: number; y: number }[] = [];
+    for (let x = Math.ceil(W * 0.06); x <= W * 0.94; x += 12) {
+      const top = t.surfaceY(x);
+      if (top > C.height + 4 && top < t.waterLevel - 80 && t.isSolid(x - C.feetHalfWidth, top) && t.isSolid(x + C.feetHalfWidth, top)) all.push({ x, y: top });
+    }
+    while (selected.length < count && all.length) {
+      let best = all[0], bd = -1;
+      for (const s of all) { const d = Math.min(...selected.map((o) => Math.abs(o.x - s.x)), Infinity); if (d > bd) { bd = d; best = s; } }
+      selected.push(best);
+      all.splice(all.indexOf(best), 1);
+    }
   }
 
   return shuffle(selected).map((site, i) =>

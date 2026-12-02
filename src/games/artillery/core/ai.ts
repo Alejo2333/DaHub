@@ -1,10 +1,12 @@
 import { CONFIG } from "../config";
 import { aimOrigin, fire, type FireEvent } from "./aim";
-import type { Character } from "./character";
+import { allies, type Character } from "./character";
+import { CLASSES } from "./classes";
+import { blastStrength } from "./explosion";
 import { Projectile, stepProjectile, type Impact } from "./projectile";
 import type { Terrain } from "./terrain";
 import { windAccel } from "./wind";
-import { hasAmmo, WEAPON_ORDER, WEAPONS, type WeaponId } from "./weapons";
+import { hasAmmo, WEAPON_ORDER, WEAPONS, type ShotId } from "./weapons";
 
 /**
  * Phase 9: AI opponents. Pure TypeScript, no host imports, deterministic given (world, rng).
@@ -28,7 +30,9 @@ export interface AiWorld {
 }
 
 export interface AiPlan {
-  weapon: WeaponId;
+  weapon: ShotId;
+  /** The shot is the shooter's ultimate (arm it instead of selecting a weapon). */
+  ult: boolean;
   /** Facing and aim angle relative to facing, exactly as stored on a Character (before error is applied). */
   facing: 1 | -1;
   angle: number;
@@ -51,10 +55,11 @@ function clone(c: Character): Character {
 export interface ShotResult { impact: Impact | null; shot: FireEvent }
 
 /** Dry-run one shot to its end with the real projectile code. Returns null if the shot would be refused (no ammo, power too low). */
-export function simulateShot(w: AiWorld, me: Character, weapon: WeaponId, facing: 1 | -1, angle: number, power: number): ShotResult | null {
-  const k = clone(me);
-  k.weapon = weapon; k.facing = facing; k.aimAngle = angle; k.power = power;
-  const shot = fire(k);
+export function simulateShot(w: AiWorld, me: Character, weapon: ShotId, facing: 1 | -1, angle: number, power: number): ShotResult | null {
+  const k = clone(me), ult = CLASSES[me.cls].shot === weapon && !(WEAPON_ORDER as readonly string[]).includes(weapon);
+  if (ult) { k.ultArmed = true; k.ultCharge = 100; } else { k.weapon = weapon as typeof k.weapon; k.ultArmed = false; }
+  k.facing = facing; k.aimAngle = angle; k.power = power;
+  const shot = fire(k, w.terrain);
   if (!shot) return null;
   const p = Projectile.fromFire(-1, shot), accel = windAccel(w.wind), dt = CONFIG.projectile.fixedDt;
   for (let i = 0; i < 12 / dt; i++) {
@@ -65,24 +70,25 @@ export function simulateShot(w: AiWorld, me: Character, weapon: WeaponId, facing
 }
 
 /** Predicted outcome of an impact: value for the shooter. Explosion maths mirrors core/explosion.ts + Match damage. */
-export function scoreImpact(w: AiWorld, me: Character, weapon: WeaponId, impact: Impact | null, selfWeight: number): { value: number; target: string | null } {
+export function scoreImpact(w: AiWorld, me: Character, weapon: ShotId, impact: Impact | null, selfWeight: number): { value: number; target: string | null } {
   const W = WEAPONS[weapon];
+  const R = W.ai?.blast ?? W.explosion.blastRadius, D = W.ai?.damage ?? W.maxDamage;
   let value = 0, best = 0, target: string | null = null;
   const explodes = !!impact && (impact.kind === "terrain" || impact.kind === "character" || impact.kind === "fuse");
   for (const c of w.chars) {
     if (!c.alive || c.submerged) continue;
     const bx = c.x, by = c.y - H / 2;
     if (impact && explodes) {
-      const d = Math.hypot(bx - impact.x, by - impact.y);
-      if (d < W.explosion.blastRadius) {
-        const dmg = Math.min(c.hp, Math.max(1, Math.ceil((1 - d / W.explosion.blastRadius) * W.maxDamage)));
-        if (c === me) { value -= dmg * selfWeight + (dmg >= c.hp ? A.suicidePenalty : 0); continue; }
+      const st = blastStrength(w.terrain, impact.x, impact.y, bx, by, R, W.explosion.craterRadius);
+      if (st > 0) {
+        const dmg = Math.min(c.hp, Math.max(1, Math.ceil(st * D * CLASSES[c.cls].damageTaken)));
+        if (c === me || allies(me, c)) { value -= dmg * selfWeight + (dmg >= c.hp ? A.suicidePenalty * (c === me ? 1 : 0.5) : 0); continue; }
         value += dmg + (dmg >= c.hp ? A.killBonus : 0);
         if (dmg > best) { best = dmg; target = c.id; }
       }
     }
     // Shaping: a small pull towards the nearest enemy so the coarse search has a gradient to follow when nothing is hit yet.
-    if (c !== me && impact) {
+    if (c !== me && !allies(me, c) && impact) {
       const d = Math.hypot(bx - impact.x, by - impact.y);
       value += A.shaping * Math.max(0, 1 - d / A.shapingRange);
     }
@@ -93,7 +99,7 @@ export function scoreImpact(w: AiWorld, me: Character, weapon: WeaponId, impact:
 /** Box-Muller normal(0,1) from the deterministic rng. */
 const gauss = (rng: () => number) => Math.sqrt(-2 * Math.log(Math.max(1e-12, rng()))) * Math.cos(2 * Math.PI * rng());
 
-interface Cand { weapon: WeaponId; facing: 1 | -1; angle: number; power: number; value: number; target: string | null }
+interface Cand { weapon: ShotId; facing: 1 | -1; angle: number; power: number; value: number; target: string | null }
 
 /**
  * Choose a shot for `me` (the active character). Returns null when no shot is worth taking (every option hurts the shooter more
@@ -101,17 +107,19 @@ interface Cand { weapon: WeaponId; facing: 1 | -1; angle: number; power: number;
  */
 export function planShot(w: AiWorld, me: Character, level: AiLevel, rng: () => number): AiPlan | null {
   const L = A.levels[level];
-  const enemies = w.chars.filter((c) => c !== me && c.alive && !c.submerged);
+  const enemies = w.chars.filter((c) => c !== me && !allies(me, c) && c.alive && !c.submerged);
   if (enemies.length === 0) return null;
-  const weapons = WEAPON_ORDER.filter((id) => hasAmmo(me, id) && (L.weapons as readonly string[]).includes(id));
+  const ultShot = CLASSES[me.cls].shot;
+  const weapons: ShotId[] = WEAPON_ORDER.filter((id) => hasAmmo(me, id) && (L.weapons as readonly string[]).includes(id));
+  if (ultShot && me.ultCharge >= 100 && level !== "easy") weapons.push(ultShot);
   if (weapons.length === 0) return null;
 
-  const evalAt = (weapon: WeaponId, facing: 1 | -1, angle: number, power: number): Cand | null => {
+  const evalAt = (weapon: ShotId, facing: 1 | -1, angle: number, power: number): Cand | null => {
     const r = simulateShot(w, me, weapon, facing, angle, power);
     if (!r) return null;
     const s = scoreImpact(w, me, weapon, r.impact, L.selfWeight);
     // Limited-ammo weapons are kept for when they are clearly worth it.
-    const thrift = WEAPONS[weapon].ammo > 0 ? A.ammoThrift : 1;
+    const thrift = weapon === ultShot && !(WEAPON_ORDER as readonly string[]).includes(weapon) ? A.ultBonus : WEAPONS[weapon].ammo > 0 ? A.ammoThrift : 1;
     return { weapon, facing, angle, power, value: s.value * thrift, target: s.target };
   };
 
@@ -154,7 +162,7 @@ export function planShot(w: AiWorld, me: Character, level: AiLevel, rng: () => n
   const world = chosen.facing > 0 ? angle : 180 - angle, a = (world * Math.PI) / 180;
   const o = aimOrigin(me), dist = (power / 100) * CONFIG.aim.mouseMaxDrag;
   return {
-    weapon: chosen.weapon, facing: chosen.facing, angle, power,
+    weapon: chosen.weapon, ult: chosen.weapon === ultShot && !(WEAPON_ORDER as readonly string[]).includes(chosen.weapon), facing: chosen.facing, angle, power,
     aim: { x: o.x + Math.cos(a) * dist, y: o.y - Math.sin(a) * dist },
     targetId: chosen.target, value: chosen.value,
   };

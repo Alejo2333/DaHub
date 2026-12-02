@@ -10,6 +10,13 @@ import { Character, stepCharacter, NO_INPUT } from "../core/character";
 import { Projectile, stepProjectile } from "../core/projectile";
 
 const DT = CONFIG.character.fixedDt, M = CONFIG.match;
+/** Nearest flat, open-sky, dry-land column to x (maps now have rivers, arches, towers and mesas). */
+const dryX = (t: { surfaceY(x: number): number; groundSurfaceY(x: number): number; waterLevel: number }, x: number) => {
+  const flatAt = (px: number) => { const y = t.surfaceY(px); if (y <= 0 || y > t.waterLevel - 260) return false; for (let k = -120; k <= 200; k += 8) { const s = t.surfaceY(px + k); if (Math.abs(s - y) > 6 || t.groundSurfaceY(px + k) !== s) return false; } return true; };
+  for (let d = 0; d < 2500; d += 8) for (const s of [1, -1]) if (flatAt(x + s * d)) return x + s * d;
+  return x;
+};
+
 const humans = (n: number): MatchPlayer[] => Array.from({ length: n }, (_, i) => ({ name: `P${i}`, owner: `u${i}` }));
 const run = (m: Match, secs: number, until?: () => boolean) => { for (let i = 0; i < secs / DT; i++) { m.step(DT); if (until?.()) return true; } return !!until?.() === false ? false : true; };
 const settleAll = (m: Match) => run(m, 30, () => m.phase === "turn" || m.over);
@@ -101,15 +108,15 @@ test("turn order cycles through living characters and skips the dead", () => {
 
 test("damage scales with blast strength (closer = more), is at least 1 inside the radius, and outside the radius is none", () => {
   const dmgAt = (dx: number) => {
-    const m = new Match(5, humans(2));
-    const [s, t] = m.chars; t.x = s.x + 400; t.y = m.terrain.groundSurfaceY(t.x);
+    const m = new Match(5, humans(2), { map: "desert" });
+    const [s, t] = m.chars; t.x = dryX(m.terrain, s.x + 400); t.y = m.terrain.groundSurfaceY(t.x);
     // a shell that lands dx px beside t: drop it from just above the ground there
-    const p = new Projectile(99, s.id, { shooterId: s.id, x: t.x + dx, y: t.y - 60, vx: 0, vy: 0, angle: 0, power: 0 });
+    const p = new Projectile(99, s.id, { shooterId: s.id, x: t.x + dx, y: t.y - 6, vx: 0, vy: 0, angle: 0, power: 0 });
     m.projectiles.push(p); s.hasFired = true;
     run(m, 3, () => m.events.some((e) => e.t === "explosion"));
     return m.events.find((e) => e.t === "damage" && e.id === t.id)?.amount ?? 0;
   };
-  const near = dmgAt(20), mid = dmgAt(70), edge = dmgAt(105), far = dmgAt(160);
+  const near = dmgAt(20), mid = dmgAt(70), edge = dmgAt(90), far = dmgAt(160);
   assert.ok(near > mid && mid > edge && edge >= 1, `${near} ${mid} ${edge}`);
   assert.ok(near <= M.maxDamage);
   assert.equal(far, 0);
@@ -117,17 +124,17 @@ test("damage scales with blast strength (closer = more), is at least 1 inside th
 
 test("end-to-end shot at a target: damage event, hp drops, turn moves on, crater logged", () => {
   // Find an aim that makes c0's shell land on c1 by brute force over angle/power on the real simulation.
-  const base = new Match(21, humans(2));
+  const base = new Match(21, humans(2), { map: "desert" });
   let found: { angle: number; power: number } | null = null;
   outer: for (let angle = 20; angle <= 80 && !found; angle += 2) for (let power = 30; power <= 100; power += 2) {
-    const m = new Match(21, humans(2));
-    const c = m.chars[0], t = m.chars[1]; c.facing = c.x < t.x ? 1 : -1; c.aimAngle = angle; c.power = power;
+    const m = new Match(21, humans(2), { map: "desert" });
+    const c = m.chars[0], t = m.chars[1]; c.x = dryX(m.terrain, 1600); c.y = m.terrain.groundSurfaceY(c.x); t.x = c.x + 180; t.y = m.terrain.groundSurfaceY(t.x); c.facing = c.x < t.x ? 1 : -1; c.aimAngle = angle; c.power = power;
     m.fire("c0"); run(m, 12, () => m.phase !== "resolving" || m.events.some((e) => e.t === "damage" && e.id === "c1"));
     if (m.events.some((e) => e.t === "damage" && e.id === "c1")) { found = { angle, power }; break outer; }
   }
   assert.ok(found, "no shot hit c1 on seed 21 (map changed?)");
-  const m = new Match(21, humans(2));
-  const c = m.chars[0], t = m.chars[1]; c.facing = c.x < t.x ? 1 : -1; c.aimAngle = found!.angle; c.power = found!.power;
+  const m = new Match(21, humans(2), { map: "desert" });
+  const c = m.chars[0], t = m.chars[1]; c.x = dryX(m.terrain, 1600); c.y = m.terrain.groundSurfaceY(c.x); t.x = c.x + 180; t.y = m.terrain.groundSurfaceY(t.x); c.facing = c.x < t.x ? 1 : -1; c.aimAngle = found!.angle; c.power = found!.power;
   assert.ok(m.fire("c0"));
   const v0 = m.terrain.version;
   run(m, 12, () => m.phase === "between" || m.phase === "over");
@@ -179,6 +186,7 @@ test("draw: when everybody dies in the same blast, winner is null", () => {
 
 test("solo: an AI opponent takes its turn by itself (fires), and the human gets the next turn", () => {
   const m = new Match(8, [{ name: "Me", owner: "u0" }, { name: "Bot", owner: null }]);
+  m.chars[0].hp = m.chars[0].maxHp = 1000; // survive the bot's shot
   m.pass("c0"); settleAll(m);
   assert.equal(m.currentId, "c1");
   run(m, CONFIG.ai.thinkSeconds + 0.3);

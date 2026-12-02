@@ -138,7 +138,8 @@ test("ends in water, out of the map, on timeout; dead shells stop moving", () =>
   assert.equal(o.kind, "out"); assert.equal(o.x, 0);
   const wind = fly(new Projectile(1, "x", { shooterId: "x", x: 2300, y: 100, vx: 0, vy: -1, angle: 0, power: 0 }), e, [], 300 * 5); // strong gust blows it off the right edge
   assert.equal(wind.kind, "out"); assert.equal(wind.x, W);
-  const p = new Projectile(1, "x", { shooterId: "x", x: 1200, y: 500, vx: 0, vy: -P.gravity * (P.lifetime / 2), angle: 0, power: 0 });
+  // a powered drone (no gravity) hovering upward runs out of fuel: timeout (shells with air drag always come down)
+  const p = new Projectile(1, "x", { shooterId: "x", x: 1200, y: 800, vx: 0, vy: -20, angle: 0, power: 0, weapon: "drone" });
   assert.equal(fly(p, e, [], 0, 5000).kind, "timeout");
   assert.equal(p.alive, false);
   const before = { ...p.ball };
