@@ -8,6 +8,8 @@ export const MAX_CHAT = 120;
 const CHAT_GAP = 400,
   CHAT_HISTORY = 50;
 const JOIN_TIMEOUT = 30000;
+/** While joining: resend the join to peers we can see, or reopen the room if we see nobody (a fresh signalling attempt). */
+const JOIN_RETRY = 6000;
 /**
  * Rooms, the roster, ready checks, chat, sessions and message versions, for any game.
  * Nothing in this folder imports from `games/`: the running game is passed in and reached through `GameModule.net`.
@@ -25,6 +27,9 @@ let room: Room | null = null,
   /** Whether this client's `onStart` has run without its `onStop`. */
   clientOn = false;
 let jt: ReturnType<typeof setTimeout> | undefined;
+let rt: ReturnType<typeof setInterval> | undefined;
+/** Peers currently connected to us in this room. */
+const peers = new Set<string>();
 const lastChat = new Map<string, number>();
 const st = useApp.getState,
   set = useApp.setState;
@@ -65,6 +70,7 @@ const fail = (error: string) => {
 };
 function cleanup() {
   clearTimeout(jt);
+  clearInterval(rt);
   stopGame();
   lastChat.clear();
   room?.leave();
@@ -138,21 +144,32 @@ function open(name: string, code: string, role: "host" | "join") {
     status: "connecting",
   });
   try {
-    room = openRoom(
-      c,
-      onRecv,
-      (id) => {
-        if (!isHost())
-          room?.send({ t: "PLAYER_JOIN", name: st().name, sid: "", v: 0 }, id);
-      },
-      onLeave,
-    );
+    connect(c);
     return true;
   } catch (e) {
     fail("Could not open the room: " + String(e));
     return false;
   }
 }
+/** (Re)open the room connection. Joiners introduce themselves to every peer that connects. */
+function connect(code: string) {
+  peers.clear();
+  room = openRoom(
+    code,
+    onRecv,
+    (id) => {
+      peers.add(id);
+      if (!isHost()) sendJoin(id);
+    },
+    (id) => {
+      peers.delete(id);
+      onLeave(id);
+    },
+  );
+}
+const sendJoin = (id: string) =>
+  room?.send({ t: "PLAYER_JOIN", name: st().name, sid: "", v: 0 }, id);
+
 /** Opens a new party for this game, with this client as the host. */
 export function hostParty(game: GameModule, name: string) {
   cleanup();
@@ -165,7 +182,21 @@ export function joinParty(code: string, name: string, find: FindGame) {
   cleanup();
   findGame = find;
   if (!open(name, code, "join")) return;
+  // Connections sometimes fail on the first try (a relay drops the offer, NAT timing). Keep trying until the timeout,
+  // instead of making the player open the page again.
+  rt = setInterval(() => {
+    if (st().status !== "connecting") {
+      clearInterval(rt);
+      return;
+    }
+    if (peers.size) for (const id of peers) sendJoin(id);
+    else {
+      room?.leave();
+      connect(st().code);
+    }
+  }, JOIN_RETRY);
   jt = setTimeout(() => {
+    clearInterval(rt);
     if (st().status === "connecting")
       fail(
         relayConnected()

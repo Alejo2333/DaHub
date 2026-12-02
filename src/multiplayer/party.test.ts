@@ -31,6 +31,19 @@ describe('joining a party',()=>{
   vi.advanceTimersByTime(1)
   expect(app().status).toBe('error')
   expect(app().error).toMatch(/No host answered/)})
+ it('reopens the room while nobody answers (a fresh attempt, like opening a new tab)',()=>{
+  join()
+  const first=net.room
+  vi.advanceTimersByTime(6000)
+  expect(net.room).not.toBe(first)
+  expect(app().status).toBe('connecting')})
+ it('re-sends the join to a connected peer until the host answers',()=>{
+  join()
+  net.room!.onPeerJoin!('H')
+  const joins=()=>net.sent.filter(([d,to])=>d.t==='PLAYER_JOIN'&&to==='H').length
+  expect(joins()).toBe(1)
+  vi.advanceTimersByTime(12000)
+  expect(joins()).toBe(3)})
  it('says so when no signalling relay could be reached',()=>{
   net.relayOpen=false
   join()
