@@ -10,9 +10,15 @@ export { selfId };
 export const MAX_CHAT = 120;
 const CHAT_GAP = 400,
   CHAT_HISTORY = 50;
-const JOIN_TIMEOUT = 30000;
-/** While joining: resend the join to peers we can see, or reopen the room if we see nobody (a fresh signalling attempt). */
+const JOIN_TIMEOUT = 45000;
+/** While joining: resend the join to peers we can see. */
 const JOIN_RETRY = 6000;
+/**
+ * If we still see nobody this long after opening, reopen the room once as a last resort.
+ * Must stay well above Trystero's ICE timeout (15 s): it re-announces on its own every ~5 s, and reopening
+ * earlier kills handshakes that are still in progress (the cause of "sometimes can't join" on slow networks).
+ */
+const JOIN_REOPEN_AT = 22000;
 /**
  * Rooms, the roster, ready checks, chat, sessions and message versions, for any game.
  * Nothing in this folder imports from `games/`: the running game is passed in and reached through `GameModule.net`.
@@ -187,13 +193,16 @@ export function joinParty(code: string, name: string, find: FindGame) {
   if (!open(name, code, "join")) return;
   // Connections sometimes fail on the first try (a relay drops the offer, NAT timing). Keep trying until the timeout,
   // instead of making the player open the page again.
+  const started = Date.now();
+  let reopened = false;
   rt = setInterval(() => {
     if (st().status !== "connecting") {
       clearInterval(rt);
       return;
     }
     if (peers.size) for (const id of peers) sendJoin(id);
-    else {
+    else if (!reopened && Date.now() - started >= JOIN_REOPEN_AT) {
+      reopened = true;
       room?.leave();
       connect(st().code);
     }

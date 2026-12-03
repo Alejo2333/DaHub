@@ -24,18 +24,26 @@ describe('joining a party',()=>{
  it('signals through the pinned relays',()=>{
   join()
   expect(net.config.relayConfig.urls).toContain('wss://nos.lol')})
- it('keeps waiting for a host until the 30s timeout',()=>{
+ it('keeps waiting for a host until the 45s timeout',()=>{
   join()
-  vi.advanceTimersByTime(29999)
+  vi.advanceTimersByTime(44999)
   expect(app().status).toBe('connecting')
   vi.advanceTimersByTime(1)
   expect(app().status).toBe('error')
   expect(app().error).toMatch(/No host answered/)})
- it('reopens the room while nobody answers (a fresh attempt, like opening a new tab)',()=>{
+ it('does not tear down a handshake still in progress (ICE can take up to 15s)',()=>{
   join()
   const first=net.room
-  vi.advanceTimersByTime(6000)
-  expect(net.room).not.toBe(first)
+  vi.advanceTimersByTime(18000)
+  expect(net.room).toBe(first)})
+ it('reopens the room once, as a last resort, if nobody shows up after ~22s',()=>{
+  join()
+  const first=net.room
+  vi.advanceTimersByTime(24000)
+  const second=net.room
+  expect(second).not.toBe(first)
+  vi.advanceTimersByTime(18000)
+  expect(net.room).toBe(second)
   expect(app().status).toBe('connecting')})
  it('re-sends the join to a connected peer until the host answers',()=>{
   join()
@@ -47,7 +55,7 @@ describe('joining a party',()=>{
  it('says so when no signalling relay could be reached',()=>{
   net.relayOpen=false
   join()
-  vi.advanceTimersByTime(30000)
+  vi.advanceTimersByTime(45000)
   expect(app().error).toMatch(/matchmaking servers/)})
  it('shows the "party full" error sent by the host',()=>{
   join()
