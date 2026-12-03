@@ -12,6 +12,7 @@ import { isLook, type Look } from "./core/character";
 import { mulberry32 } from "./core/rng";
 import { decodeMask, hashMask, isCustomMap, terrainFromCustom, type CustomMap } from "./core/custommap";
 import { cacheMap } from "./ui/mapStore";
+import { linkTypes, type LinkType } from "../../multiplayer/party";
 
 /**
  * Artillery: 2D turn-based artillery game on destructible terrain.
@@ -60,6 +61,8 @@ export interface ArtilleryState {
   customMap: { name: string; hash: string; theme: MapId; by: string } | null;
   /** Hash of the custom map the running match uses (null = generated map). */
   activeCustom: string | null;
+  /** How each player is connected to the host (lobby only; measured by the host's browser). */
+  links?: Record<string, LinkType>;
   match: MatchSnapshot | null;
 }
 export type ArtilleryEvent = { t: "MAP"; map: CustomMap };
@@ -164,13 +167,24 @@ const net: GameNet<ArtilleryState, ArtilleryAction, ArtilleryEvent> = {
     const lastEmote = new Map<string, number>(), lastSound = new Map<string, number>();
     let custom: CustomMap | null = null, customBy = "", activeCustom: string | null = null;
     let match: Match | null = null;
+    let publishN = 0;
+    // Lobby: check every few seconds how each player's connection travels (direct vs through TURN) and show it to everyone.
+    let links: Record<string, LinkType> = {};
+    const linkTimer = setInterval(() => {
+      if (stage !== "lobby") return;
+      void linkTypes().then((l) => {
+        if (JSON.stringify(l) !== JSON.stringify(links)) { links = l; ctx.publish(); }
+      }).catch(() => {});
+    }, 3000);
+    /** Newest event id in each of the last few published snapshots: each snapshot repeats events back to the oldest (overlap). */
+    const evRing: number[] = [];
     let timer: ReturnType<typeof setInterval> | null = null;
 
     const stop = () => { if (timer !== null) { clearInterval(timer); timer = null; } };
     const run = () => {
       stop();
       let last = Date.now(), acc = 0, sinceSend = 0;
-      const dt = CONFIG.character.fixedDt, every = 1 / CONFIG.match.snapshotHz;
+      const dt = CONFIG.character.fixedDt, fast = 1 / CONFIG.match.snapshotHz, slow = 1 / CONFIG.match.idleSnapshotHz;
       timer = setInterval(() => {
         if (!match) return;
         const now = Date.now();
@@ -178,12 +192,22 @@ const net: GameNet<ArtilleryState, ArtilleryAction, ArtilleryEvent> = {
         last = now;
         acc += el; sinceSend += el;
         while (acc >= dt) { acc -= dt; match.step(dt); }
-        if (sinceSend >= every) { sinceSend = 0; ctx.publish(); }
+        // Full rate while things move (shells, falling / sliding soldiers, phase changes); lower while someone just aims.
+        const busy = match.phase !== "turn" || match.projectiles.some((p) => p.alive) || match.chars.some((c) => !c.settled || c.moving);
+        if (sinceSend >= (busy ? fast : slow)) { sinceSend = 0; ctx.publish(); }
       }, 1000 / 60);
     };
 
     const nameOf = (id: string) => { try { return (ctx.nameOf(id) || "Player").slice(0, 12); } catch { return "Player"; } };
     const canStart = () => { const h = Math.min(lobby.length, MAX_PLAYERS); return h + botCount(settings, h) >= 2; };
+
+    /** Snapshot for publishing: full every 30th; events since a few publishes ago (a client that skips a frame loses none). */
+    const snapFor = (m: Match) => {
+      const s = m.snapshot(++publishN % 30 === 0 || publishN <= 3, evRing.length >= 4 ? evRing[0] : -1);
+      evRing.push(m.events.length ? m.events[m.events.length - 1].n : -1);
+      if (evRing.length > 4) evRing.shift();
+      return s;
+    };
 
     const start = () => {
       const humans = lobby.slice(0, MAX_PLAYERS);
@@ -194,13 +218,14 @@ const net: GameNet<ArtilleryState, ArtilleryAction, ArtilleryEvent> = {
       activeCustom = opts.terrain && custom ? custom.hash : null;
       if (activeCustom && custom) ctx.emit({ t: "MAP", map: custom }); // make sure everyone has it
       match = new Match(seed, players, opts);
+      publishN = 0; evRing.length = 0;
       stage = "play";
       run();
     };
 
     return {
-      state: (): ArtilleryState => ({ v: 9, hostId: ctx.selfId, seed, stage, lobby, names, picks, settings, activeCustom,
-        customMap: custom ? { name: custom.name, hash: custom.hash, theme: custom.theme, by: customBy } : null, match: match ? match.snapshot() : null }),
+      state: (): ArtilleryState => ({ v: 9, hostId: ctx.selfId, seed, stage, lobby, names, picks, settings, activeCustom, links: stage === "lobby" ? links : undefined,
+        customMap: custom ? { name: custom.name, hash: custom.hash, theme: custom.theme, by: customBy } : null, match: match ? snapFor(match) : null }),
       onAction(from: string, a: ArtilleryAction) {
         if (!a || typeof from !== "string") return;
         if (a.t === "JOIN") {
@@ -264,6 +289,7 @@ const net: GameNet<ArtilleryState, ArtilleryAction, ArtilleryEvent> = {
             else if (a.t === "UTIL") match.util(c.id, a.u);
             else if (a.t === "PASS") match.pass(c.id);
           }
+          return; // in-match intents show up in the next regular snapshot (no extra send per keypress / mouse move)
         }
         ctx.publish();
       },
@@ -275,6 +301,7 @@ const net: GameNet<ArtilleryState, ArtilleryAction, ArtilleryEvent> = {
       },
       dispose() {
         stop(); // the match timer must never outlive the game
+        clearInterval(linkTimer);
       },
     };
   },

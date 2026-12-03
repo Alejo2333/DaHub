@@ -107,15 +107,21 @@ export interface MatchEvent {
 export interface Zone { id: number; kind: "fire" | "gas"; x: number; y: number; r: number; turns: number; owner: string }
 export interface Turret { id: number; owner: string; x: number; y: number; hp: number; turns: number; facing: 1 | -1 }
 
+/**
+ * A character on the wire. To save bandwidth, fields that never change (name, colour, class, team, looks...) are only in full
+ * snapshots, and fields at their default (0 / false / null) are left out. MatchView keeps the last known values.
+ */
 export interface CharSnap {
-  id: string; name: string; color: string; owner: string | null;
-  x: number; y: number; vy: number; kvx: number; facing: 1 | -1; grounded: boolean; moving: boolean; walkPhase: number;
-  submerged: boolean; hp: number; maxHp: number; alive: boolean;
-  moveLeft: number; moveAllowance: number; aimAngle: number; power: number; hasFired: boolean; turnActive: boolean;
+  id: string; owner: string | null; alive: boolean;
+  name?: string; color?: string; maxHp?: number; moveAllowance?: number; cls?: ClassId; team?: number; look?: Look;
+  x: number; y: number; vy?: number; kvx?: number; facing: 1 | -1; grounded?: boolean; moving?: boolean; walkPhase?: number;
+  submerged?: boolean; hp: number;
+  moveLeft?: number; aimAngle: number; power: number; hasFired?: boolean; turnActive?: boolean;
   weapon: WeaponId; ammo: Record<WeaponId, number>;
-  cls: ClassId; team: number; ult: number; ultArmed: boolean; jammed: number;
-  jetUses: number; grappleUses: number; jetArmed: boolean; jetFuel: number; grapple: { x: number; y: number; t: number } | null; look: Look;
+  ult?: number; ultArmed?: boolean; jammed?: number;
+  jetUses?: number; grappleUses?: number; jetArmed?: boolean; jetFuel?: number; grapple?: { x: number; y: number; t: number } | null;
 }
+const STATIC_KEYS = ["name", "color", "maxHp", "moveAllowance", "cls", "team", "look"] as const;
 export interface ShellSnap { id: number; shooterId: string; weapon: ShotId; x: number; y: number; vx: number; vy: number }
 export interface MatchSnapshot {
   seed: number;
@@ -132,8 +138,12 @@ export interface MatchSnapshot {
   waterLevel: number;
   chars: CharSnap[];
   shells: ShellSnap[];
-  /** Every terrain change so far, in order ([0,x,y,r] carve / [1,x,y,w,h,mat] fill): clients replay them, never a bitmap. */
+  /**
+   * Terrain changes ([0,x,y,r] carve / [1,x,y,w,h,mat] fill) from index `opsBase` on: clients replay them, never a bitmap.
+   * Most snapshots carry only the recent ones; a full list (opsBase 0) goes out regularly for late joiners.
+   */
   ops: number[][];
+  opsBase: number;
   zones: Zone[];
   turrets: Turret[];
   props: Prop[];
@@ -614,6 +624,7 @@ export class Match {
 
   /* ---------- internals ---------- */
   private emit(e: Omit<MatchEvent, "n">): void {
+    for (const k of ["x", "y", "x2", "y2"] as const) if (typeof e[k] === "number") e[k] = Math.round(e[k]! * 10) / 10; // display only: trim for the wire
     this.events.push({ n: ++this.evN, ...e });
     if (this.events.length > M.eventLog) this.events.shift();
   }
@@ -746,7 +757,10 @@ export class Match {
   }
 
   /* ---------- network ---------- */
-  snapshot(): MatchSnapshot {
+  /** Network snapshot. `full` = include every terrain op (otherwise only the last few). Numbers are trimmed to save bandwidth. */
+  snapshot(full = true, eventsAfter = -1): MatchSnapshot {
+    const r1 = (v: number) => Math.round(v * 10) / 10, r0 = (v: number) => Math.round(v);
+    const opsBase = full ? 0 : Math.max(0, this.ops.length - 6);
     return {
       seed: this.seed,
       mode: this.mode.id,
@@ -754,33 +768,42 @@ export class Match {
       phase: this.phase,
       turn: this.turn,
       currentId: this.phase === "turn" ? this.currentId : null,
-      timeLeft: this.timeLeft,
+      timeLeft: r1(this.timeLeft),
       winnerId: this.winnerId,
       winnerTeam: this.winnerTeam,
       wind: this.wind,
       windNext: this.windAt(this.turn + 1),
       waterLevel: this.terrain.waterLevel,
-      chars: this.chars.map((c) => ({
+      chars: this.chars.map((c) => trim({
         id: c.id, name: c.name, color: c.color, owner: this.owners.get(c.id) ?? null,
-        x: c.x, y: c.y, vy: c.vy, kvx: c.kvx, facing: c.facing, grounded: c.grounded, moving: c.moving, walkPhase: c.walkPhase,
+        x: r1(c.x), y: r1(c.y), vy: r0(c.vy), kvx: r0(c.kvx), facing: c.facing, grounded: c.grounded, moving: c.moving, walkPhase: r0(c.walkPhase),
         submerged: c.submerged, hp: c.hp, maxHp: c.maxHp, alive: c.alive,
-        moveLeft: c.moveLeft, moveAllowance: c.moveAllowance, aimAngle: c.aimAngle, power: c.power, hasFired: c.hasFired, turnActive: c.turnActive, weapon: c.weapon, ammo: { ...c.ammo },
-        cls: c.cls, team: c.team, ult: c.ultCharge, ultArmed: c.ultArmed, jammed: c.jammed,
-        jetUses: c.jetUses, grappleUses: c.grappleUses, jetArmed: c.jetArmed, jetFuel: c.jetFuel, grapple: c.grapple ? { ...c.grapple } : null, look: c.look,
-      })),
-      shells: this.projectiles.filter((p) => p.alive).map((p) => ({ id: p.id, shooterId: p.shooterId, weapon: p.weaponId, x: p.x, y: p.y, vx: p.ball.vx, vy: p.ball.vy })),
-      ops: this.ops,
+        moveLeft: r1(c.moveLeft), moveAllowance: c.moveAllowance, aimAngle: r1(c.aimAngle), power: r1(c.power), hasFired: c.hasFired, turnActive: c.turnActive, weapon: c.weapon, ammo: { ...c.ammo },
+        cls: c.cls, team: c.team, ult: r0(c.ultCharge), ultArmed: c.ultArmed, jammed: c.jammed,
+        jetUses: c.jetUses, grappleUses: c.grappleUses, jetArmed: c.jetArmed, jetFuel: r1(c.jetFuel), grapple: c.grapple ? { x: r0(c.grapple.x), y: r0(c.grapple.y), t: r1(c.grapple.t) } : null, look: c.look,
+      }, full)),
+      shells: this.projectiles.filter((p) => p.alive).map((p) => ({ id: p.id, shooterId: p.shooterId, weapon: p.weaponId, x: r1(p.x), y: r1(p.y), vx: r0(p.ball.vx), vy: r0(p.ball.vy) })),
+      ops: opsBase ? this.ops.slice(opsBase) : this.ops,
+      opsBase,
       zones: this.zones.map((z) => ({ ...z })),
       turrets: this.turrets.map((t) => ({ ...t })),
-      props: this.props.map((p) => ({ ...p })),
+      props: this.props.map((p) => ({ ...p, x: r1(p.x), y: r1(p.y), vy: r0(p.vy), fuse: r1(p.fuse) })),
       weather: this.weather,
       time: this.time,
       sudden: this.sudden,
       gravityScale: this.terrain.gravityScale,
       dragScale: this.terrain.dragScale,
-      events: this.events,
+      events: eventsAfter >= 0 ? this.events.filter((e) => e.n > eventsAfter) : this.events.slice(-12),
     };
   }
+}
+
+/** Drop default-valued fields (and, unless `full`, the static ones) from a character snapshot. */
+function trim(c: Required<CharSnap>, full: boolean): CharSnap {
+  const o: Record<string, unknown> = { ...c };
+  for (const k of Object.keys(o)) if (k !== "alive" && k !== "owner" && (o[k] === 0 || o[k] === false || o[k] === null)) delete o[k];
+  if (!full) for (const k of STATIC_KEYS) delete o[k];
+  return o as unknown as CharSnap;
 }
 
 /** Random class for bots, deterministic per (seed, index). */

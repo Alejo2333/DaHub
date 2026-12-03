@@ -235,7 +235,7 @@ test("snapshot -> JSON -> MatchView reproduces the host: same terrain pixels, ch
   assert.equal(view.terrain.mask.length, m.terrain.mask.length);
   assert.ok(Buffer.from(view.terrain.mask).equals(Buffer.from(m.terrain.mask)), "terrain differs");
   assert.equal(view.phase, m.phase); assert.equal(view.turn, m.turn); assert.equal(view.currentId, m.currentId);
-  for (const c of m.chars) { const v = view.chars.find((k) => k.id === c.id)!; assert.equal(v.x, c.x); assert.equal(v.y, c.y); assert.equal(v.hp, c.hp); assert.equal(v.alive, c.alive); assert.equal(v.moveLeft, c.moveLeft); assert.equal(v.turnActive, c.turnActive); }
+  for (const c of m.chars) { const v = view.chars.find((k) => k.id === c.id)!; assert.ok(Math.abs(v.x - c.x) <= 0.05 && Math.abs(v.y - c.y) <= 0.05, "positions are sent rounded to 0.1 px"); assert.equal(v.hp, c.hp); assert.equal(v.alive, c.alive); assert.ok(Math.abs(v.moveLeft - c.moveLeft) <= 0.05); assert.equal(v.turnActive, c.turnActive); }
   assert.equal(view.wind, m.wind);
 });
 

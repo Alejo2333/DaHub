@@ -1,4 +1,7 @@
-import { openRoom, relayConnected, selfId, type Room } from "./room";
+import { openRoom, relayConnected, selfId, type LinkType, type Room } from "./room";
+export type { LinkType };
+/** How each connected peer's connection travels (local / direct / relay through TURN). Empty when not in a room. */
+export const linkTypes = (): Promise<Record<string, LinkType>> => room?.linkTypes() ?? Promise.resolve({});
 import { parseEnv } from "./validate";
 import { useApp } from "../stores/app";
 import type { GameModule, HostContext, HostGame } from "../types/game";

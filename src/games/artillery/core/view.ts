@@ -54,8 +54,12 @@ export class MatchView {
    * doesn't replay history). `snap` skips position smoothing (first snapshot / tests).
    */
   apply(s: MatchSnapshot, snap = false): MatchEvent[] {
-    for (let i = this.opCount; i < s.ops.length; i++) this.terrain.applyOp(s.ops[i]);
-    this.opCount = Math.max(this.opCount, s.ops.length);
+    // Ops arrive from index opsBase on; if we've missed some (late join), wait for the next full list.
+    const base = s.opsBase ?? 0;
+    if (base <= this.opCount) {
+      for (let i = this.opCount; i < base + s.ops.length; i++) this.terrain.applyOp(s.ops[i - base]);
+      this.opCount = Math.max(this.opCount, base + s.ops.length);
+    }
     this.terrain.waterLevel = s.waterLevel;
     this.mode = MODES[s.mode] ?? this.mode;
 
@@ -68,15 +72,27 @@ export class MatchView {
     const first = this.chars.length === 0;
     for (const cs of s.chars) {
       let c = this.chars.find((k) => k.id === cs.id);
-      if (!c) { c = new Character(cs.id, cs.name, cs.color, cs.x, cs.y); this.chars.push(c); }
+      if (!c) {
+        if (cs.name === undefined) continue; // static info only comes in full snapshots: wait for one
+        c = new Character(cs.id, cs.name, cs.color ?? "#888", cs.x, cs.y); this.chars.push(c);
+      }
       const far = Math.hypot(c.x - cs.x, c.y - cs.y) > 120;
       this.targets.set(c.id, { x: cs.x, y: cs.y });
       if (snap || first || far) { c.x = cs.x; c.y = cs.y; }
-      c.name = cs.name; c.color = cs.color; c.vy = cs.vy; c.kvx = cs.kvx; c.facing = cs.facing; c.grounded = cs.grounded; c.moving = cs.moving;
-      c.walkPhase = cs.walkPhase; c.submerged = cs.submerged; c.hp = cs.hp; c.maxHp = cs.maxHp; c.alive = cs.alive; c.moveLeft = cs.moveLeft;
-      c.moveAllowance = cs.moveAllowance; c.aimAngle = cs.aimAngle; c.power = cs.power; c.hasFired = cs.hasFired; c.turnActive = cs.turnActive; c.weapon = cs.weapon; c.ammo = { ...cs.ammo };
-      c.cls = cs.cls; c.team = cs.team; c.ultCharge = cs.ult; c.ultArmed = cs.ultArmed; c.jammed = cs.jammed;
-      c.jetUses = cs.jetUses; c.grappleUses = cs.grappleUses; c.jetArmed = cs.jetArmed; c.jetFuel = cs.jetFuel; c.grapple = cs.grapple; if (cs.look) c.look = cs.look;
+      // static fields: keep the last known value when a snapshot leaves them out
+      if (cs.name !== undefined) c.name = cs.name;
+      if (cs.color !== undefined) c.color = cs.color;
+      if (cs.maxHp !== undefined) c.maxHp = cs.maxHp;
+      if (cs.moveAllowance !== undefined) c.moveAllowance = cs.moveAllowance;
+      if (cs.cls !== undefined) c.cls = cs.cls;
+      if (cs.team !== undefined) c.team = cs.team;
+      if (cs.look) c.look = cs.look;
+      // dynamic fields: a missing one means its default (0 / false / null)
+      c.vy = cs.vy ?? 0; c.kvx = cs.kvx ?? 0; c.facing = cs.facing; c.grounded = cs.grounded ?? false; c.moving = cs.moving ?? false;
+      c.walkPhase = cs.walkPhase ?? 0; c.submerged = cs.submerged ?? false; c.hp = cs.hp; c.alive = cs.alive; c.moveLeft = cs.moveLeft ?? 0;
+      c.aimAngle = cs.aimAngle ?? 0; c.power = cs.power ?? 0; c.hasFired = cs.hasFired ?? false; c.turnActive = cs.turnActive ?? false; c.weapon = cs.weapon; c.ammo = { ...cs.ammo };
+      c.ultCharge = cs.ult ?? 0; c.ultArmed = cs.ultArmed ?? false; c.jammed = cs.jammed ?? 0;
+      c.jetUses = cs.jetUses ?? 0; c.grappleUses = cs.grappleUses ?? 0; c.jetArmed = cs.jetArmed ?? false; c.jetFuel = cs.jetFuel ?? 0; c.grapple = cs.grapple ?? null;
     }
 
     const live = new Set(s.shells.map((p) => p.id));

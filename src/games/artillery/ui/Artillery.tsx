@@ -203,6 +203,19 @@ function Card({ selected, onClick, children, style }: { selected?: boolean; onCl
     </button>
   );
 }
+/** How a player's connection to the host travels: only "Relay" uses TURN data. */
+const LINKS: Record<string, { icon: string; text: string; color: string; tip: string }> = {
+  host: { icon: "👑", text: "Host", color: "#ffd84d", tip: "Runs the match" },
+  local: { icon: "🏠", text: "Same network", color: "#7ee08a", tip: "Connected directly on the same network" },
+  direct: { icon: "🟢", text: "Direct", color: "#7ee08a", tip: "Connected directly over the internet: uses no TURN data" },
+  relay: { icon: "🟡", text: "Relay (TURN)", color: "#ffcf5a", tip: "Their network blocks direct connections, so the connection goes through the TURN server and uses its data allowance" },
+  connecting: { icon: "⚪", text: "Checking…", color: "#aaa", tip: "Connection type not known yet" },
+};
+function LinkBadge({ kind }: { kind: string }) {
+  const l = LINKS[kind] ?? LINKS.connecting;
+  return <span title={l.tip} style={{ marginLeft: "auto", fontSize: 12, fontWeight: 700, color: l.color, whiteSpace: "nowrap" }}>{l.icon} {l.text}</span>;
+}
+
 function Pills<T extends string | number>({ value, options, label, onPick, locked }: { value: T; options: readonly T[]; label: (v: T) => string; onPick: (v: T) => void; locked?: (v: T) => boolean }) {
   return <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{options.map((o) => <Card key={String(o)} selected={o === value} onClick={() => onPick(o)} style={{ padding: "6px 10px", fontSize: 12, ...(locked?.(o) ? { opacity: 0.55, cursor: "not-allowed" } : {}) }}>{label(o)}</Card>)}</div>;
 }
@@ -385,7 +398,8 @@ function Lobby({ state, selfId, look, setLook, taunt, setTaunt, onEditor, onPrac
                       <span style={{ fontSize: 20 }}>{CLASSES[p.cls].emoji}</span>
                       <span style={{ fontWeight: 700 }}>{state.names[id] ?? "Player"}{id === selfId ? " (you)" : ""}</span>
                       <span style={{ opacity: 0.7, fontSize: 13 }}>{CLASSES[p.cls].name}</span>
-                      {mode.teams && <span style={{ marginLeft: "auto", color: TEAM_COLORS[team], fontWeight: 700, fontSize: 13 }}>{TEAM_NAMES[team]}</span>}
+                      <LinkBadge kind={id === state.hostId ? "host" : state.links?.[id] ?? "connecting"} />
+                      {mode.teams && <span style={{ color: TEAM_COLORS[team], fontWeight: 700, fontSize: 13 }}>{TEAM_NAMES[team]}</span>}
                     </div>
                   );
                 })}

@@ -90,7 +90,8 @@ export const CONFIG = {
     botThinkSeconds: 1.2, // (unused since Phase 9: see CONFIG.ai.thinkSeconds)
     soloBots: 1, // bots added when a match starts with only one human
     eventLog: 24, // recent events kept in each published snapshot
-    snapshotHz: 20, // host publish rate
+    snapshotHz: 20, // host publish rate while things move
+    idleSnapshotHz: 8, // ... while someone is just aiming / standing
   },
   /** Phase 8 weapons. `shell` is the default cannon: its numbers come from `projectile`, `explosion` and `match` above. ammo -1 = unlimited. */
   weapons: {
