@@ -57,7 +57,8 @@ test("firing ends the turn immediately for input, then waits for the shell AND s
   assert.equal(m.fire("c0"), false); // no second shot
   assert.equal(m.setInput("c0", { right: true }), false);
   let sawBetween = false;
-  for (let i = 0; i < 60 / DT && m.phase !== "turn"; i++) { m.step(DT); if (m.phase === "between") { sawBetween = true; assert.ok(!m.projectiles.some((p) => p.alive)); assert.ok(m.chars.every((c) => c.settled)); } }
+  const phase = (): Match["phase"] => m.phase; // m.step() changes it; stops TS keeping the "resolving" narrowing from the assert above
+  for (let i = 0; i < 60 / DT && phase() !== "turn"; i++) { m.step(DT); if (phase() === "between") { sawBetween = true; assert.ok(!m.projectiles.some((p) => p.alive)); assert.ok(m.chars.every((c) => c.settled)); } }
   assert.ok(sawBetween); assert.equal(m.phase, "turn"); assert.equal(m.currentId, "c1"); assert.equal(m.turn, 1);
 });
 

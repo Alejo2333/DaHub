@@ -35,7 +35,7 @@ test("is stopped by a wall taller than the climb limit, but not by a small step"
   run(t2, c2, { right: true }, 1.8); // ~x=662: standing on top of the step
   assert.ok(c2.x > 620 && c2.x < 700 && c2.y === 595, `x=${c2.x} y=${c2.y}`);
   run(t2, c2, { right: true }, 2); // walks off the far end and drops back to the floor
-  assert.ok(c2.x > 700 && c2.y === 600, `x=${c2.x} y=${c2.y}`);
+  assert.ok(c2.x > 700 && (c2.y as number) === 600, `x=${c2.x} y=${c2.y}`); // run() moved it; the assert above narrowed y to 595
 });
 
 test("climbs a 45deg slope and stays glued while descending", () => {
