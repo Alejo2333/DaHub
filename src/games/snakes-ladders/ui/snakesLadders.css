@@ -19,9 +19,13 @@
 .sl-board-frame::before{content:"";position:absolute;inset:0;border-radius:inherit;background:repeating-linear-gradient(100deg,#0000001f 0 2px,transparent 2px 9px,#ffffff0a 9px 10px,transparent 10px 17px);pointer-events:none}
 .sl-board{display:block;width:100%;height:100%;border-radius:.3rem;filter:drop-shadow(0 2px 2px #0008)}
 .sl-num{font:700 20px Georgia,serif;fill:#3a2410;opacity:.7}
+.sl-num-top{paint-order:stroke;stroke:#fff6dc;stroke-width:4px;stroke-linejoin:round;pointer-events:none}
 .sl-crown{font-size:44px;fill:#a8700a;text-anchor:middle;opacity:.65}
 .sl-start{font:900 18px system-ui;fill:#2f6b1f;text-anchor:middle;letter-spacing:2px;opacity:.75}
 .sl-tongue{animation:sl-flick 2.6s steps(1) infinite}
+.sl-head{transform-box:fill-box;transform-origin:50% 90%;animation:sl-bob 3.2s ease-in-out infinite;filter:drop-shadow(0 2px 2px rgba(0,0,0,.45))}
+.sl-snake:nth-child(odd) .sl-head{animation-delay:-1.6s}
+@keyframes sl-bob{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(5deg) translateY(-2px)}}
 .sl-pawn{transition:none}
 .sl-halo{animation:sl-spin 3s linear infinite;transform-origin:0 4px}
 
@@ -106,7 +110,7 @@
  .sl-side{width:auto;flex-direction:row;flex-wrap:wrap}
  .sl-dice-box{flex:1}.sl-players{flex:2}.sl-log,.sl-chips{display:none}
 }
-@media (prefers-reduced-motion:reduce){.sl-halo,.sl-die-live .sl-die,.sl-tongue{animation:none}}
+@media (prefers-reduced-motion:reduce){.sl-halo,.sl-die-live .sl-die,.sl-tongue,.sl-head{animation:none}}
 
 /* The hub chat would cover square 1; move it under the sidebar. */
 .sl-root .chat-game{left:auto;right:.8rem;width:min(20rem,50vw)}

@@ -8,6 +8,10 @@ import { DICE_MS, HOP_MS, JUMP_MS, MAX_SEATS, addWin, type SlAction, type SlSeat
 import { LAST, RULE_INFO, SIZE, TURN_SECS, cellXY, snakeCurve, type Board, type Rules } from "../board";
 import { boardSfx } from "./boardAudio";
 import "./snakesLadders.css";
+import headUrl from "./assets/ferdinand-head.png";
+
+/** Size of the snake-head face on the board, in SVG units (a square is 100). Matches the image's 240x315 aspect. */
+const HEAD_W = 62, HEAD_H = 81;
 
 const send = (a: SlAction) => sendAction(a);
 const U = 100; // SVG units per square
@@ -54,6 +58,8 @@ const BoardArt = memo(function BoardArt({ board }: { board: Board }) {
       <text x={cellXY(1).x * U} y={cellXY(1).y * U + 30} className="sl-start">START</text>
       {board.ladders.map(([a, b], i) => <Ladder key={`l${i}`} from={a} to={b} />)}
       {board.snakes.map(([a, b], i) => <Snake key={`s${i}`} from={a} to={b} i={i} />)}
+      {/* The faces cover the head squares' numbers, so repeat those on top. */}
+      {board.snakes.map(([a]) => { const { x, y } = cellXY(a); return <text key={`n${a}`} x={(x - 0.5) * U + 8} y={(y - 0.5) * U + 24} className="sl-num sl-num-top">{a}</text>; })}
     </g>
   );
 });
@@ -106,13 +112,14 @@ function Snake({ from, to, i }: { from: number; to: number; i: number }) {
       <path d={d} stroke={belly} strokeOpacity=".45" strokeWidth="5" fill="none" strokeLinecap="round" transform="translate(-3 -3)" />
       <path d={d} stroke={dark} strokeOpacity=".55" strokeWidth="4" strokeDasharray="2 12" fill="none" strokeLinecap="round" />
       <g transform={`translate(${hx * U} ${hy * U}) rotate(${ang})`}>
-        <path d="M 22 0 L 44 -5 M 22 0 L 44 5" stroke="#c0182a" strokeWidth="3" strokeLinecap="round" className="sl-tongue" />
-        <ellipse cx="2" cy="0" rx="26" ry="19" fill={dark} />
-        <ellipse cx="4" cy="0" rx="23" ry="16" fill={skin} />
-        <ellipse cx="0" cy="0" rx="14" ry="9" fill={belly} opacity=".35" />
-        <circle cx="10" cy="-9" r="5.5" fill="#fff8d0" /><circle cx="10" cy="9" r="5.5" fill="#fff8d0" />
-        <ellipse cx="11.5" cy="-9" rx="1.6" ry="4.2" fill="#111" /><ellipse cx="11.5" cy="9" rx="1.6" ry="4.2" fill="#111" />
-        <circle cx="22" cy="-4" r="1.4" fill="#111" /><circle cx="22" cy="4" r="1.4" fill="#111" />
+        <path d="M 30 0 L 54 -6 M 30 0 L 54 6" stroke="#c0182a" strokeWidth="3.5" strokeLinecap="round" className="sl-tongue" />
+        <ellipse cx="0" cy="0" rx="24" ry="18" fill={dark} />
+        <ellipse cx="2" cy="0" rx="21" ry="15" fill={skin} />
+      </g>
+      {/* Ferdinand's face as the head, always kept upright. */}
+      <g transform={`translate(${hx * U} ${hy * U})`}>
+        <ellipse cx="6" cy="34" rx="30" ry="9" fill="#000" opacity=".3" filter="url(#sl-shadow)" />
+        <image href={headUrl} x={-HEAD_W / 2} y={-HEAD_H * 0.55} width={HEAD_W} height={HEAD_H} className="sl-head" />
       </g>
     </g>
   );
