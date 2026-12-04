@@ -9,6 +9,7 @@ import batasMilitar from "../batas-militar";
 import artillery from "../artillery";
 import deadAcre from "../dead-acre";
 import fermilCards from "../fermil-cards";
+import snakesLadders from "../snakes-ladders";
 
 /** Add each game here. The home page, search, game pages and parties all use this list. See "Adding a game" in the README. */
 export const games: GameModule[] = [
@@ -22,6 +23,7 @@ export const games: GameModule[] = [
   artillery,
   deadAcre,
   fermilCards,
+  snakesLadders,
 ];
 export const getGame = (id: string) => games.find((g) => g.id === id);
 /** Placeholder tiles so the library doesn't look empty. Delete an entry when a real game takes its place. */
