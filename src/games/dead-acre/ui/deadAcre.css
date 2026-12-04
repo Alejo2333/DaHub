@@ -1,0 +1,84 @@
+.da-root{background:#0b0d0f;font-family:system-ui,"Segoe UI",sans-serif;color:#d8d4c8;user-select:none}
+.da-canvas{position:absolute;inset:0;cursor:crosshair}
+.da-loading{background:#0b0d0f;color:#b8b2a0}
+.da-vignette{position:absolute;inset:0;pointer-events:none;z-index:4;box-shadow:inset 0 0 180px 50px #000c;transition:box-shadow .8s}
+.da-vignette.da-low{animation:da-pulse 1.4s ease-in-out infinite}
+@keyframes da-pulse{50%{box-shadow:inset 0 0 220px 80px #6a0a0ad0}}
+
+.da-top{position:absolute;top:.7rem;left:.7rem;right:.7rem;z-index:10;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}
+.da-clock{display:flex;flex-direction:column;padding:.45rem .8rem;background:#0e1012cc;border:1px solid #ffffff1a;border-radius:.4rem;pointer-events:auto}
+.da-clock b{font:700 1.05rem Georgia,serif;letter-spacing:.04em;color:#e8e2d0}
+.da-clock span{font-size:.85rem;color:#a8a290;font-variant-numeric:tabular-nums}
+.da-top-actions{display:flex;gap:.4rem;pointer-events:auto}
+.da-btn{padding:.35rem .8rem;border-radius:.35rem;border:1px solid #ffffff2a;background:#0e1012cc;color:#d8d4c8;font-size:.85rem}
+.da-btn:hover{background:#1c2024}
+.da-wide{width:100%;margin-top:.4rem}
+
+.da-vitals{position:absolute;left:.7rem;bottom:.7rem;z-index:10;width:15rem;padding:.6rem .7rem;background:#0e1012cc;border:1px solid #ffffff1a;border-radius:.4rem}
+.da-bar{margin-bottom:.4rem}
+.da-label{display:block;font-size:.66rem;text-transform:uppercase;letter-spacing:.1em;color:#8f8a7a;margin-bottom:.15rem}
+.da-track{height:.45rem;background:#ffffff14;border-radius:.2rem;overflow:hidden}
+.da-fill{display:block;height:100%;transition:width .2s}
+.da-fill-hp{background:linear-gradient(90deg,#8a2a24,#b8443a)}
+.da-fill-bad{background:#d23a2a}
+.da-fill-sta{background:linear-gradient(90deg,#6a7a4a,#9aae6a)}
+.da-fill-food{background:#b8883a}
+.da-fill-water{background:#4a86b0}
+.da-moodles{display:flex;flex-wrap:wrap;gap:.25rem;margin-top:.3rem}
+.da-moodle{font-size:.72rem;padding:.12rem .45rem;border-radius:.25rem;background:#ffffff10;border:1px solid #ffffff1a}
+.da-moodle.da-warn{color:#e8c070;border-color:#e8c07055}
+.da-moodle.da-bad{color:#ff8a78;border-color:#ff6a5866;background:#4a120c66}
+.da-moodle.da-info{color:#a8c0d8;border-color:#a8c0d855}
+
+.da-weapon{position:absolute;right:.7rem;bottom:.7rem;z-index:10;min-width:11rem;padding:.55rem .8rem;background:#0e1012cc;border:1px solid #ffffff1a;border-radius:.4rem;text-align:right}
+.da-weapon b{display:block;font-size:1rem;color:#e8e2d0}
+.da-sub{font-size:.78rem;color:#9a9484}
+
+.da-log{position:absolute;left:16.6rem;bottom:.7rem;z-index:9;max-width:28rem;list-style:none;margin:0;padding:0;font-size:.85rem;text-shadow:0 1px 3px #000}
+.da-log li{padding:.1rem 0;animation:da-in .3s}
+.da-log li.da-warn{color:#e8c070}.da-log li.da-bad{color:#ff8a78}.da-log li.da-good{color:#a8d088}.da-log li.da-info{color:#d0ccc0}
+@keyframes da-in{from{opacity:0;transform:translateY(4px)}}
+
+.da-prompt{position:absolute;left:50%;top:62%;transform:translateX(-50%);z-index:9;padding:.3rem .7rem;font-size:.9rem;background:#0e1012d0;border:1px solid #ffffff22;border-radius:.35rem;pointer-events:none;white-space:nowrap}
+.da-prompt kbd{display:inline-block;min-width:1.3rem;padding:0 .3rem;margin-right:.3rem;border-radius:.2rem;background:#e8e2d0;color:#111;font:700 .8rem system-ui;text-align:center}
+.da-action{position:absolute;left:50%;top:62%;transform:translateX(-50%);z-index:9;width:12rem;padding:.3rem .6rem .45rem;background:#0e1012d0;border:1px solid #ffffff22;border-radius:.35rem;font-size:.82rem;text-align:center;pointer-events:none}
+.da-action i{display:block;height:.3rem;margin-top:.25rem;background:#c8b888;border-radius:.15rem;transition:width .1s linear}
+
+.da-panels{position:absolute;right:.7rem;top:4rem;z-index:12;display:flex;gap:.5rem;align-items:flex-start;max-height:calc(100% - 9rem)}
+.da-panel{width:19rem;max-height:100%;overflow-y:auto;padding:.6rem .7rem;background:#101315ee;border:1px solid #ffffff22;border-radius:.4rem;box-shadow:0 10px 30px #000a}
+.da-panel h3{display:flex;justify-content:space-between;align-items:center;margin:0 0 .4rem;font:700 .95rem Georgia,serif;text-transform:capitalize;color:#e8e2d0}
+.da-panel h4{margin:.6rem 0 .3rem;font-size:.72rem;text-transform:uppercase;letter-spacing:.1em;color:#8f8a7a}
+.da-panel ul{list-style:none;margin:0;padding:0}
+.da-panel li{display:flex;align-items:center;gap:.35rem;padding:.25rem .2rem;border-bottom:1px solid #ffffff0d;font-size:.84rem}
+.da-panel li.da-eq{background:#c8b88814}
+.da-panel li button{padding:.1rem .45rem;border-radius:.25rem;border:1px solid #ffffff2a;background:#ffffff0a;color:#d8d4c8;font-size:.75rem}
+.da-panel li button:hover{background:#ffffff1c}
+.da-name{flex:1;min-width:0}
+.da-note{font-size:.74rem;color:#9a9484}
+.da-w{width:2rem;text-align:right;font-size:.72rem;color:#7a7668;font-variant-numeric:tabular-nums}
+.da-weight{font:400 .75rem system-ui;color:#9a9484;text-transform:none}
+.da-empty{font-size:.82rem;color:#7a7668;margin:.2rem 0}
+.da-bad{color:#ff8a78}
+.da-x{border:0;background:none;color:#9a9484;font-size:1.2rem;line-height:1;padding:0 .2rem}
+.da-health{position:absolute;left:.7rem;top:5rem;z-index:12}
+
+.da-sleep{position:absolute;inset:0;z-index:8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.3rem;background:#05070ccc;pointer-events:none;animation:da-in 1s}
+.da-sleep b{font:700 1.6rem Georgia,serif;color:#c8c4b8}
+.da-sleep span{color:#8f8a7a}
+
+.da-help{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:20;width:min(24rem,92vw);padding:1rem 1.2rem;background:#101315f2;border:1px solid #ffffff26;border-radius:.5rem;box-shadow:0 20px 50px #000c}
+.da-help h3{margin:0;font:700 1.5rem Georgia,serif;letter-spacing:.06em;color:#e8e2d0}
+.da-help p{margin:.3rem 0 .6rem;font-size:.9rem;color:#b8b2a0}
+.da-help dl{display:grid;grid-template-columns:6.5rem 1fr;gap:.25rem .6rem;margin:0;font-size:.85rem}
+.da-help dt{color:#e8e2d0;font-weight:700}
+.da-help dd{margin:0;color:#b8b2a0}
+
+.da-death{position:absolute;inset:0;z-index:25;display:grid;place-items:center;background:#1a0303b0;animation:da-in 2s}
+.da-death-card{width:min(26rem,92vw);padding:1.4rem;text-align:center;background:#0e0f10f2;border:1px solid #6a1a1a;border-radius:.5rem}
+.da-death-card h2{margin:0;font:700 2.2rem Georgia,serif;color:#c84a3a;letter-spacing:.06em}
+.da-cause{font-style:italic;color:#b8b2a0}
+.da-death-card p{margin:.5rem 0}
+.da-death-actions{display:flex;gap:.6rem;justify-content:center;margin-top:1rem}
+.da-death-actions .btn-primary{width:auto}
+/* The hub chat sits bottom-left by default, where the vitals are; move it above the weapon box. */
+.da-root .chat-game{left:auto;right:.7rem;bottom:6.4rem}
