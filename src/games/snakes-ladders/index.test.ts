@@ -170,7 +170,7 @@ describe("host", () => {
   });
 
   it("is registered with an id and a title", () => {
-    expect(game.id).toBe("snakes-ladders");
-    expect(game.title).toBe("Snakes & Ladders");
+    expect(game.id).toBe("snakes-ferdinand");
+    expect(game.title).toBe("Snakes & Ferdinand");
   });
 });

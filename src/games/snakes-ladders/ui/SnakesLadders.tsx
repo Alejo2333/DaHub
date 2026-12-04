@@ -287,7 +287,7 @@ export default function SnakesLadders() {
   return (
     <div className="game-root sl-root">
       <header className="sl-top">
-        <div className="sl-title"><b>Snakes &amp; Ladders</b><span>{st.rules.randomBoard ? "Random board" : "Classic board"}</span></div>
+        <div className="sl-title"><b>Snakes &amp; Ferdinand</b><span>{st.rules.randomBoard ? "Random board" : "Classic board"}</span></div>
         <div className="sl-chips">{RULE_INFO.filter((r) => st.rules[r.key]).map((r) => <span key={r.key} title={r.desc}>{r.name}</span>)}</div>
         <div className="sl-actions">
           {SOUNDS.length > 0 && <button className="sl-btn" title="Soundboard (B)" onClick={() => setPanel(panel === "sounds" ? "none" : "sounds")}>🔊{cooldown ? ` ${cooldown}s` : ""}</button>}
