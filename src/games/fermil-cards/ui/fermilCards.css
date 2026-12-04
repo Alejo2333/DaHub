@@ -91,6 +91,17 @@
 .fc-wheel::after{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff6,transparent 50%)}
 .fc-wheel b{position:relative;z-index:1;font-size:calc(var(--w)*.24);text-shadow:0 2px 0 #000a,0 0 6px #000}
 .fc-wheel-sm{width:calc(var(--w)*.15);height:calc(var(--w)*.15);box-shadow:0 0 0 1.5px #fbf9f3}
+/* Picture cards: the ID photo inside a coloured frame. */
+.fc-pic-card .fc-ink::before{display:none}
+.fc-pic-card .fc-ink::after{z-index:2;opacity:.45;pointer-events:none}
+.fc-pic{position:absolute;inset:5.5%;width:89%;height:89%;object-fit:cover;border-radius:calc(var(--w)*.045);box-shadow:0 0 0 calc(var(--w)*.012) #0005,0 2px 6px #0006;user-select:none;pointer-events:none}
+.fc-pic-card .fc-corner{z-index:3}
+.fc-badge{width:auto;height:auto;min-width:calc(var(--w)*.3);aspect-ratio:1;padding:0 calc(var(--w)*.03);border-radius:50%;background:linear-gradient(165deg,var(--c1),var(--c2));
+  box-shadow:0 0 0 calc(var(--w)*.018) #fbf9f3,0 2px 4px #0008}
+.fc-pic-card .fc-tl{top:1%;left:1%}.fc-pic-card .fc-br{bottom:1%;right:1%}
+.fc-badge .fc-sym{font-size:calc(var(--w)*.18)}
+.fc-wild .fc-badge{background:conic-gradient(from -45deg,#e9483c 0 25%,#3f82ea 0 50%,#3fb76a 0 75%,#f7c445 0)}
+.fc-wild .fc-badge .fc-sym{font-size:calc(var(--w)*.15);text-shadow:0 1px 0 #000,0 0 4px #000}
 .fc-back .fc-ink{background:radial-gradient(circle at 50% 50%,#3a2a6a 0%,#1d1640 55%,#100c26 100%)}
 .fc-back .fc-ink::before{inset:7%;border-radius:calc(var(--w)*.06);border:calc(var(--w)*.02) solid #e8c06a99;background:repeating-linear-gradient(45deg,#e8c06a14 0 3px,transparent 3px 8px),repeating-linear-gradient(-45deg,#e8c06a14 0 3px,transparent 3px 8px)}
 .fc-mono{position:absolute;inset:0;z-index:1;display:grid;place-items:center;font:900 calc(var(--w)*.3) Georgia,serif;color:#e8c06a;letter-spacing:.04em;text-shadow:0 2px 0 #0009;transform:rotate(-14deg)}

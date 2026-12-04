@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import Avatar from "../../../app/Avatar";
 import ChatBox from "../../../app/ChatBox";
 import { isHost, leave, returnToLobby, selfId, sendAction } from "../../../multiplayer/party";
 import { useApp } from "../../../stores/app";
 import { CHALLENGE_MS, MAX_SEATS, addWin, useFx, useHand, type Fx, type LcAction, type LcState, type Seat } from "..";
-import { COLORS, RULE_INFO, TARGETS, TURN_SECS, identical, legal, valueLabel, type Card as CardT, type Color, type Rules } from "../rules";
+import { CARD_STYLES, COLORS, RULE_INFO, TARGETS, TURN_SECS, identical, legal, valueLabel, type Card as CardT, type Color, type Rules } from "../rules";
+import { PICTURES, pictureFor } from "../pictures";
 import { SOUNDS, SOUND_COOLDOWN, soundLabel } from "../soundboard";
 import { cardSfx } from "./cardAudio";
 import "./fermilCards.css";
@@ -25,9 +26,27 @@ function Symbol({ card, small }: { card: CardT; small?: boolean }) {
   const underline = !small && (card.v === "6" || card.v === "9");
   return <span className={`fc-sym ${card.v === "skip" || card.v === "rev" ? "fc-glyph" : ""} ${underline ? "fc-under" : ""}`}>{label}</span>;
 }
+/** This round's picture seed (LcState.pic), or null when the host chose normal cards. */
+const PicSeed = createContext<number | null>(null);
+
 export function Card({ card, playable, onClick, className = "", style }: { card: CardT; playable?: boolean; onClick?: () => void; className?: string; style?: CSSProperties }) {
   const name = card.c === "wild" ? valueLabel[card.v] : `${card.c} ${valueLabel[card.v]}`;
   const Tag = onClick ? "button" : "div";
+  const seed = useContext(PicSeed);
+  const pic = seed === null ? null : pictureFor(card.id, seed);
+  if (pic) {
+    // Picture card: the ID photo framed in the card's colour, with the value in two corner badges.
+    const mark = card.c === "wild" ? <span className="fc-sym">{card.v === "wd4" ? "+4" : "W"}</span> : <Symbol card={card} small />;
+    return (
+      <Tag className={`fc-card fc-${card.c} fc-pic-card ${playable ? "fc-playable" : ""} ${className}`} onClick={onClick} style={style} aria-label={name} title={name}>
+        <span className="fc-ink">
+          <img className="fc-pic" src={pic} alt="" draggable={false} decoding="async" />
+          <span className="fc-corner fc-tl fc-badge">{mark}</span>
+          <span className="fc-corner fc-br fc-badge">{mark}</span>
+        </span>
+      </Tag>
+    );
+  }
   return (
     <Tag className={`fc-card fc-${card.c} ${playable ? "fc-playable" : ""} ${className}`} onClick={onClick} style={style} aria-label={name} title={name}>
       <span className="fc-ink">
@@ -204,6 +223,7 @@ export default function FermilCards() {
   const victim = st.challenge?.victim === selfId;
 
   return (
+    <PicSeed.Provider value={st.rules.cards === "pictures" ? st.pic : null}>
     <div className="game-root fc-root">
       <div className="fc-room" aria-hidden="true" />
       <header className="fc-top">
@@ -348,6 +368,7 @@ export default function FermilCards() {
       )}
       <ChatBox variant="game" />
     </div>
+    </PicSeed.Provider>
   );
 }
 
@@ -402,6 +423,7 @@ function Setup({ st, host }: { st: LcState; host: boolean }) {
         </div>
         <div className="fc-options">
           <div><span>Play to</span>{TARGETS.map((t) => <button key={t} disabled={!host} className={r.target === t ? "fc-opt-on" : ""} onClick={() => set({ target: t })}>{t}</button>)}</div>
+          {PICTURES.length > 0 && <div><span>Cards</span>{CARD_STYLES.map((c) => <button key={c.key} disabled={!host} className={r.cards === c.key ? "fc-opt-on" : ""} onClick={() => set({ cards: c.key })}>{c.name}</button>)}</div>}
           <div><span>Turn time</span>{TURN_SECS.map((t) => <button key={t} disabled={!host} className={r.turnSec === t ? "fc-opt-on" : ""} onClick={() => set({ turnSec: t })}>{t}s</button>)}</div>
           <div><span>Bots</span>
             <button disabled={!host || bots === 0 || st.seats.length <= 2} onClick={() => send({ t: "REMOVE_BOT" })}>−</button>

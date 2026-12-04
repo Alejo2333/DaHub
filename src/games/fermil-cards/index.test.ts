@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import game, { CHALLENGE_MS, createLcHost, net, type LcEvent, type LcState } from ".";
+import { PICTURES, pictureFor } from "./pictures";
 import { SOUNDS, SOUND_COOLDOWN } from "./soundboard";
 import { DEFAULT_RULES, canPlay, makeDeck, type Card, type Rules } from "./rules";
 
@@ -175,9 +176,25 @@ describe("Fermil Cards host", () => {
     expect(st().phase).toBe("roundOver");
     expect(st().roundPoints).toBe(50 + 20 + 7);
     expect(st().seats.find((s) => s.id === id)!.score).toBe(77);
+    const pic = st().pic;
     host.onAction("a", { t: "NEXT_ROUND" });
     expect(st().phase).toBe("playing");
     expect(st().round).toBe(2);
+    // A new random picture layout every round.
+    expect(st().pic).not.toBe(pic);
+  });
+
+  it("puts the same random picture on a card for everyone, using every picture about equally", () => {
+    expect(PICTURES.length).toBeGreaterThan(0);
+    const seed = 12345;
+    const ids = makeDeck().map((c) => c.id);
+    const a = ids.map((id) => pictureFor(id, seed));
+    expect(ids.map((id) => pictureFor(id, seed))).toEqual(a);
+    const counts = new Map<string, number>();
+    for (const p of a) counts.set(p!, (counts.get(p!) ?? 0) + 1);
+    expect(counts.size).toBe(PICTURES.length);
+    expect(Math.max(...counts.values()) - Math.min(...counts.values())).toBeLessThanOrEqual(1);
+    expect(ids.map((id) => pictureFor(id, seed + 1))).not.toEqual(a);
   });
 
   it("a solo game with bots plays through to the end of a round", () => {
@@ -218,6 +235,13 @@ describe("Fermil Cards host", () => {
     expect(st().rules.stack).toBe(true);
     expect(st().rules.challenge).toBe(false); // can't combine with stacking
     expect(st().rules.target).toBe(100);
+    // Picture cards by default; only the host can switch to normal cards.
+    expect(st().rules.cards).toBe("pictures");
+    host.onAction("b", { t: "RULES", rules: { ...st().rules, cards: "classic" } });
+    expect(st().rules.cards).toBe("pictures");
+    host.onAction("a", { t: "RULES", rules: { ...st().rules, cards: "classic" } });
+    expect(st().rules.cards).toBe("classic");
+    expect(net.isAction({ t: "RULES", rules: { ...DEFAULT_RULES, cards: "fancy" } })).toBe(false);
     host.onAction("a", { t: "DEAL" });
     expect(st().phase).toBe("playing");
     expect(st().seats.every((s) => s.count === 7)).toBe(true);

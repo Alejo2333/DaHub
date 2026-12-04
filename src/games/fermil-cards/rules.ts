@@ -108,8 +108,12 @@ export interface Rules {
   challenge: boolean;
   target: number;
   turnSec: number;
+  /** Card faces: the ID pictures, or plain classic cards. */
+  cards: CardStyle;
 }
-export const DEFAULT_RULES: Rules = { stack: false, sevenO: false, jumpIn: false, drawToMatch: false, challenge: false, target: 300, turnSec: 30 };
+export type CardStyle = "pictures" | "classic";
+export const CARD_STYLES: { key: CardStyle; name: string }[] = [{ key: "pictures", name: "Pictures" }, { key: "classic", name: "Normal" }];
+export const DEFAULT_RULES: Rules = { stack: false, sevenO: false, jumpIn: false, drawToMatch: false, challenge: false, target: 300, turnSec: 30, cards: "pictures" };
 export const TARGETS = [100, 200, 300, 500] as const;
 export const TURN_SECS = [15, 30, 60] as const;
 export const RULE_INFO: { key: "stack" | "sevenO" | "jumpIn" | "drawToMatch" | "challenge"; name: string; desc: string }[] = [

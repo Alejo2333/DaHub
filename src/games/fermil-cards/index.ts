@@ -49,6 +49,8 @@ export interface LcState {
   /** Host clock when this state was published, so clients can correct for clock drift. */
   hn: number;
   round: number;
+  /** Random seed for which ID picture goes on which card; new every deal. */
+  pic: number;
   roundWinner: string | null;
   roundPoints: number;
   winner: string | null;
@@ -92,7 +94,8 @@ const isCard = (x: unknown): x is Card => isRec(x) && isNum(x.id) && (isColor(x.
 const isSeat = (x: unknown) => isRec(x) && isStr(x.id) && isStr(x.name) && isBool(x.bot) && isNum(x.count) && isNum(x.hv) && isBool(x.called) && isNum(x.score);
 export const isRules = (x: unknown): x is Rules =>
   isRec(x) && isBool(x.stack) && isBool(x.sevenO) && isBool(x.jumpIn) && isBool(x.drawToMatch) && isBool(x.challenge) &&
-  TARGETS.includes(x.target as (typeof TARGETS)[number]) && TURN_SECS.includes(x.turnSec as (typeof TURN_SECS)[number]);
+  TARGETS.includes(x.target as (typeof TARGETS)[number]) && TURN_SECS.includes(x.turnSec as (typeof TURN_SECS)[number]) &&
+  (x.cards === "pictures" || x.cards === "classic");
 const FX_KINDS = ["deal", "draw", "skip", "reverse", "stack", "swap", "rotate", "caught", "jump", "call", "challenge", "wild"];
 const isFx = (x: unknown): x is Fx =>
   isRec(x) && FX_KINDS.includes(x.k as string) && (x.id === undefined || isStr(x.id)) && (x.n === undefined || isNum(x.n)) &&
@@ -111,7 +114,7 @@ export const net: GameNet<LcState, LcAction, LcEvent> = {
     isNum(x.turn) && (x.dir === 1 || x.dir === -1) && isCard(x.top) && Array.isArray(x.pile) && x.pile.length <= 12 && x.pile.every(isCard) &&
     isColor(x.color) && isNum(x.deck) && isBool(x.drawn) && isNum(x.pending) && (x.pendingType === null || x.pendingType === "d2" || x.pendingType === "wd4") &&
     (x.challenge === null || (isRec(x.challenge) && isStr(x.challenge.from) && isStr(x.challenge.victim))) &&
-    (x.vulnerable === null || isStr(x.vulnerable)) && isNum(x.turnEnds) && isNum(x.hn) && isNum(x.round) &&
+    (x.vulnerable === null || isStr(x.vulnerable)) && isNum(x.turnEnds) && isNum(x.hn) && isNum(x.round) && isNum(x.pic) &&
     (x.roundWinner === null || isStr(x.roundWinner)) && isNum(x.roundPoints) && (x.winner === null || isStr(x.winner)) &&
     isNum(x.seq) && (x.lastBy === null || isStr(x.lastBy)) && Array.isArray(x.log) && x.log.length <= 20 && x.log.every((l) => isStr(l, 200)),
   isAction: (x): x is LcAction => {
@@ -144,7 +147,7 @@ export const net: GameNet<LcState, LcAction, LcEvent> = {
 };
 
 const RULES_KEY = "fermil-cards-rules";
-const loadRules = (): Rules => { try { const r = JSON.parse(localStorage.getItem(RULES_KEY) ?? "null"); return isRules(r) ? r : { ...DEFAULT_RULES }; } catch { return { ...DEFAULT_RULES }; } };
+const loadRules = (): Rules => { try { const r = { ...DEFAULT_RULES, ...JSON.parse(localStorage.getItem(RULES_KEY) ?? "null") }; return isRules(r) ? r : { ...DEFAULT_RULES }; } catch { return { ...DEFAULT_RULES }; } };
 const saveRules = (r: Rules) => { try { localStorage.setItem(RULES_KEY, JSON.stringify(r)); } catch { /* ignore */ } };
 
 /** Host logic, exported for tests. `rand` can be replaced to make games repeatable. */
@@ -168,7 +171,7 @@ export function createLcHost(ctx: HostContext<LcEvent>, rand: () => number = Mat
   const st: LcState = {
     phase: "setup", rules: opts.rules ?? loadRules(), seats: humans.map(mkSeat),
     turn: 0, dir: 1, top: { id: -1, c: "red", v: "0" }, pile: [], color: "red", deck: 108, drawn: false, pending: 0, pendingType: null, challenge: null,
-    vulnerable: null, turnEnds: 0, hn: Date.now(), round: 0, roundWinner: null, roundPoints: 0, winner: null, seq: 0, lastBy: null, log: [],
+    vulnerable: null, turnEnds: 0, hn: Date.now(), round: 0, pic: Math.floor(Math.random() * 2 ** 31), roundWinner: null, roundPoints: 0, winner: null, seq: 0, lastBy: null, log: [],
   };
   // Playing alone? Fill the table with bots.
   if (humans.length < 2) for (let k = 0; k < 3; k++) addBot();
@@ -234,6 +237,8 @@ export function createLcHost(ctx: HostContext<LcEvent>, rand: () => number = Mat
     discard.push(first);
     st.top = first; st.color = first.c as Color; st.pile = [first];
     st.round++;
+    // Fresh random pictures each round. Math.random, not `rand`, so it never shifts a seeded game's deal.
+    st.pic = Math.floor(Math.random() * 2 ** 31);
     st.dir = 1;
     st.turn = Math.floor(rand() * st.seats.length);
     st.phase = "playing"; st.drawn = false; drawnId = null; st.vulnerable = null; st.pending = 0; st.pendingType = null; st.challenge = null;
